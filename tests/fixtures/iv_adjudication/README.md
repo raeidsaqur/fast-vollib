@@ -10,6 +10,7 @@ It uses an independent implementation.
 | `fixtures.json` | Development, control and boundary fixtures (see below) |
 | `heldout_chains.csv.gz` | Varied-parameter sample from development. It has 20 option chains of 100 rows each (seed 20261120). F, T and r vary, with r ≠ 0. The quotes are the exact model prices rounded to float64. |
 | `sweep81_reference.csv.gz` | The canonical grid: x = ln(F/K) ∈ [−4, 4] (81 points) × s = σ√T ∈ [1e−3, 4] (81, log-spaced) × {call, put}; F = 100, T = 1, r = 0. Quotes from the NumPy Black-76 generator. Inputs and reference for all 13,122 rows. |
+| `upper_bound_recovery.csv.gz` | 351 strict development-set rows (`scripts/iv_stress/make_devset.py`, kind `ub-1`: one ULP below the upper bound) that a v0.2.5 Jäckel route refused. Inputs and reference in the same columns as the development set. Used by `tests/test_jackel/test_upper_bound_recovery.py`. |
 
 ## Conventions
 

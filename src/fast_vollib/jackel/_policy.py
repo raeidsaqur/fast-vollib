@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from scipy.special import ndtr
+from scipy.special import log_ndtr, ndtr
 
 from ..backends import _iv_common as _ivc
 
@@ -38,6 +38,14 @@ from ..backends import _iv_common as _ivc
 #: ulp of the quoted price (the quote's own rounding interval) plus VERIFY_RTOL of the target.
 #: Wider bands (one or two ulps) were measured to let wrong volatilities through and are not used.
 VERIFY_RTOL = 1e-8
+
+#: Bracket growth and iteration caps of the upper-side re-solve (``_upper_polish``). Newton's
+#: method converges in a handful of steps; the caps bound the bisection fallback (s doubles from
+#: at most ~1e-308 to beyond the root; 2**-52 relative width after ~60 halvings).
+_POLISH_MAX_DOUBLINGS = 1100
+_POLISH_MAX_ITERS = 100
+_POLISH_NATIVE_ITERS = 16
+_LN_SQRT_2PI = float(0.5 * np.log(2.0 * np.pi))
 
 
 @dataclass
@@ -103,15 +111,135 @@ def _reprices(prep: Prepared, sigma: np.ndarray) -> np.ndarray:
         return np.abs(model - target) <= band
 
 
+def _log_gap_and_slope(
+    x: np.ndarray, s: np.ndarray, ln_fo: np.ndarray, ln_ko: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """ln u(s) and d ln u / ds for u(s) = Fo N(-d1) + Ko N(d2), evaluated in log space.
+
+    u is the distance of the out-of-the-money call price to its upper bound Fo: a sum of two
+    positive terms (no cancellation), and log_ndtr keeps its relative accuracy far in the tail,
+    where N(-d1) and N(d2) underflow. du/ds = -Fo phi(d1) (= -vega in total volatility s).
+    """
+    d1 = x / s + 0.5 * s
+    d2 = d1 - s
+    ln_u = np.logaddexp(ln_fo + log_ndtr(-d1), ln_ko + log_ndtr(d2))
+    slope = -np.exp(ln_fo - 0.5 * d1 * d1 - _LN_SQRT_2PI - ln_u)
+    return ln_u, slope
+
+
+def _upper_polish(prep: Prepared, sigma: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """Re-solve rows close to the upper bound on the distance to that bound.
+
+    The Jäckel solver receives only the normalised price beta, so near the upper bound it sees
+    b_max - beta after the subtraction has lost most of its digits: its root is inaccurate (or
+    beta has rounded onto b_max and no root is returned). The classification has the distance to
+    the bound, ``gap``, in double-double. This solves ln u(s) = ln gap (u as in
+    ``_log_gap_and_slope``) by Newton's method in total volatility s, safeguarded by a bracket
+    [lo, hi] with u(lo) > gap > u(hi) that every iterate tightens (bisection when a Newton step
+    leaves it). u decreases strictly from Fo at s = 0 to 0, so the root is unique.
+
+    Returns annualised volatilities for ``rows`` (indices into the solved rows); NaN where no
+    root was bracketed. The result is not trusted here: ``finish`` reprices it with the same
+    verification as every other row.
+    """
+    x = prep.x[rows]
+    t = prep.t[rows]
+    ln_fo = np.log(prep.fo[rows])
+    ln_ko = np.log(prep.ko[rows])
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore", under="ignore"):
+        ln_gap = np.log(prep.gap[rows])
+        s0 = sigma[rows] * np.sqrt(t)
+        # upper bracket: from the solver's root (or 1) double until u(hi) < gap
+        hi = np.where(np.isfinite(s0) & (s0 > 0.0), s0, 1.0)
+        lo = np.zeros_like(hi)
+        for _ in range(_POLISH_MAX_DOUBLINGS):
+            f_hi = _log_gap_and_slope(x, hi, ln_fo, ln_ko)[0] - ln_gap
+            grow = f_hi >= 0.0
+            if not grow.any():
+                break
+            lo = np.where(grow, hi, lo)
+            hi = np.where(grow, 2.0 * hi, hi)
+        ok = (_log_gap_and_slope(x, hi, ln_fo, ln_ko)[0] - ln_gap) < 0.0
+        s = np.where(np.isfinite(s0) & (s0 > lo) & (s0 < hi), s0, 0.5 * (lo + hi))
+        for _ in range(_POLISH_MAX_ITERS):
+            ln_u, slope = _log_gap_and_slope(x, s, ln_fo, ln_ko)
+            f = ln_u - ln_gap
+            lo = np.where(f > 0.0, s, lo)
+            hi = np.where(f < 0.0, s, hi)
+            step = f / slope
+            newton = s - step
+            inside = np.isfinite(newton) & (newton > lo) & (newton < hi)
+            s_new = np.where(inside, newton, 0.5 * (lo + hi))
+            done = (f == 0.0) | (np.abs(s_new - s) <= 4.0 * np.spacing(s))
+            s = np.where(done, s, s_new)
+            if done.all():
+                break
+        return np.where(ok, s / np.sqrt(t), np.nan)
+
+
 def finish(prep: Prepared, sigma: np.ndarray, on_error: str) -> np.ndarray:
-    """Store the solved volatilities; non-finite or non-positive ones are 'not converged'."""
+    """Store the solved volatilities; non-finite or non-positive ones are 'not converged'.
+
+    Rows on the upper side (``gap < tv``) that fail the repricing check are re-solved on the
+    distance to the upper bound (``_upper_polish``) and must then pass the same check.
+    """
     sigma = np.asarray(sigma, dtype=np.float64)
     good = np.isfinite(sigma) & (sigma > 0.0)
     good &= _reprices(prep, np.where(good, sigma, 1.0))
+    retry = np.flatnonzero(~good & (prep.gap < prep.tv))
+    if retry.size:
+        sigma = sigma.copy()
+        polished = _upper_polish(prep, sigma, retry)
+        sigma[retry] = polished
+        valid = np.isfinite(sigma) & (sigma > 0.0)
+        good[retry] = valid[retry] & _reprices(prep, np.where(valid, sigma, 1.0))[retry]
     prep.result[prep.solve] = np.where(good, sigma, np.nan)
     prep.code[prep.solve[~good]] = _ivc.NOT_CONVERGED
     _ivc.report_row_errors(_ivc.count_codes(prep.code), prep.code.size, on_error)
     return prep.result.reshape(prep.shape)
+
+
+def _upper_polish_native(xp: Any, x: Any, t: Any, fo: Any, ko: Any, gap: Any, sigma: Any) -> Any:
+    """``_upper_polish`` on native torch / JAX arrays, traceable: a fixed number of Newton steps.
+
+    Starts from the solver's root, or where it returned none, from the x = 0 inverse
+    s0 = -2 N^-1(gap / (Fo + Ko)). ln u is concave and decreasing in s, so Newton's method
+    approaches the root monotonically after its first step; a step to s <= 0 is replaced by
+    halving s. Applied to every row (masked by the caller); the result is checked by the caller.
+    """
+    is_torch = xp.__name__.startswith("torch")
+    if is_torch:
+        import torch
+
+        log_ndtr, ndtri = torch.special.log_ndtr, torch.special.ndtri
+    else:
+        from jax.scipy import special as jss
+
+        log_ndtr, ndtri = jss.log_ndtr, jss.ndtri
+    sqrt_t = xp.sqrt(t)
+    ln_fo = xp.log(fo)
+    ln_ko = xp.log(ko)
+    ln_gap = xp.log(gap)
+    seed = -2.0 * ndtri(xp.clip(gap / (fo + ko), 1e-300, 0.5))
+    s = sigma * sqrt_t
+    s = xp.where(xp.isfinite(s) & (s > 0.0), s, seed)
+
+    def newton_step(s: Any) -> Any:
+        d1 = x / s + 0.5 * s
+        d2 = d1 - s
+        ln_u = xp.logaddexp(ln_fo + log_ndtr(-d1), ln_ko + log_ndtr(d2))
+        slope = -xp.exp(ln_fo - 0.5 * d1 * d1 - _LN_SQRT_2PI - ln_u)
+        step = s - (ln_u - ln_gap) / slope
+        return xp.where(xp.isfinite(step) & (step > 0.0), step, 0.5 * s)
+
+    if is_torch:
+        for _ in range(_POLISH_NATIVE_ITERS):
+            s = newton_step(s)
+    else:
+        from jax import lax
+
+        s = lax.fori_loop(0, _POLISH_NATIVE_ITERS, lambda _, val: newton_step(val), s)
+    return s / sqrt_t
 
 
 def solve_native(
@@ -151,17 +279,33 @@ def solve_native(
     outside = interior & ~(beta >= _ivc.JAECKEL_BETA_MIN)
     solve = interior & ~outside
     sigma = solver(tv, fo, ko, tt)
-    finite = xp.isfinite(sigma) & (sigma > 0.0)
-    sig_safe = xp.where(finite, sigma, one)
-    sv = sig_safe * xp.sqrt(tt)
-    d1 = a / sv + 0.5 * sv
-    d2 = d1 - sv
     upper = gap < tv
-    model_value = xp.where(upper, fo * ndtr(-d1) + ko * ndtr(d2), fo * ndtr(d1) - ko * ndtr(d2))
     target = xp.where(upper, gap, tv)
     spacing = xp.nextafter(price, xp.full_like(price, float("inf"))) - price
     band = 0.5 * spacing + VERIFY_RTOL * target
-    good = solve & finite & (xp.abs(model_value - target) <= band)
+
+    def verified(sig: Any) -> Any:
+        finite = xp.isfinite(sig) & (sig > 0.0)
+        sv = xp.where(finite, sig, one) * xp.sqrt(tt)
+        d1 = a / sv + 0.5 * sv
+        d2 = d1 - sv
+        value = xp.where(upper, fo * ndtr(-d1) + ko * ndtr(d2), fo * ndtr(d1) - ko * ndtr(d2))
+        return solve & finite & (xp.abs(value - target) <= band)
+
+    good = verified(sigma)
+    retry = solve & upper & ~good
+
+    def polish() -> tuple[Any, Any]:
+        polished = _upper_polish_native(xp, a, tt, fo, ko, gap, sigma)
+        return xp.where(retry, polished, sigma), good | (retry & verified(polished))
+
+    if xp.__name__.startswith("torch"):
+        if xp.compiler.is_compiling() or xp.jit.is_tracing() or bool(xp.any(retry)):
+            sigma, good = polish()
+    else:
+        from jax import lax
+
+        sigma, good = lax.cond(xp.any(retry), polish, lambda: (sigma, good))
     code = rows["code"]
     code = xp.where(outside, _ivc.OUTSIDE_DOMAIN, code)
     code = xp.where(solve & ~good, _ivc.NOT_CONVERGED, code)

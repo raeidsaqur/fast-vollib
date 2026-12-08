@@ -13,8 +13,8 @@ on the PyTorch CPU backend. The tests used both sets during development.
 The base relative tolerance is 10⁻¹². The protocol also includes rounding terms.
 
 Jäckel refuses quotes below the smallest normal double after it normalises the
-out-of-the-money price. It also refuses some quotes near the upper price bound.
-For these refusals, the signal suggests `solver="halley"`.
+out-of-the-money price. It also refuses a few near-at-the-money quotes just above the
+lower price bound. For these refusals, the signal suggests `solver="halley"`.
 
 ---
 
@@ -53,24 +53,31 @@ The native PyTorch and JAX Jäckel routes support gradients.
 The v0.2.5 tests use an exact-quote reference and a fixed tolerance protocol.
 The ranges below include NumPy, PyTorch and JAX results on CPU and GPU.
 
-**Refusals near the upper price bound.** The stress set has 1,446 strict rows.
-Halley solves all these rows on every tested route.
-Jäckel returns `NaN` with a signal on 306–328 rows per route.
-Of these, 119 are outside its domain and 187–209 are near the upper price bound.
-Most of the near-bound quotes are within a few ULPs of the bound.
-The subtraction in the normalised Jäckel calculation loses precision near this bound.
-The verification check then refuses these results. Use `solver="halley"` for these stress-set quotes.
+**Quotes near the upper price bound.** The solver receives only the normalised price, and
+the subtraction `b_max − beta` loses precision near the upper bound. Its root then fails the
+repricing check. The row policy solves these rows again on the distance to the upper bound,
+`F·N(−d1) + K·N(d2)`, which it holds in double-double precision. The new root must pass the
+same repricing check. Rows that pass the check on the first solve keep their values. v0.2.5 refused these rows.
 
-**Coverage against v0.2.4.** The x86-64 NumPy development set has 1,962 strict
-rows in the Jäckel domain. Jäckel returns finite values on 1,669 rows in v0.2.5 and
-1,810 rows in v0.2.4. The result is below the coverage floor in the protocol.
+Three fresh-seed stress sets have 1,309–1,327 strict rows each in the Jäckel domain
+(seeds 20261121, 20261123 and 20261208; the third was built after this change).
+On every Jäckel route on the CPU (NumPy, PyTorch, JAX and both autograd wrappers),
+Jäckel now returns a finite value on every one of these rows, with one exception:
+the JAX routes refuse one deep out-of-the-money quote whose normalised price is close to
+the smallest normal double. v0.2.5 refused about 200 rows per route and set.
+Every newly returned value meets the tolerance.
 
-Of the 220 rows which v0.2.5 refuses after v0.2.4 returned a finite value, 177 met
-the tolerance in v0.2.4. Halley solves 173 of those 177 rows.
-For the other 43 rows, the v0.2.4 values exceed the tolerance.
-In total, 50 finite v0.2.4 Jäckel values exceed the tolerance on this set.
-All finite v0.2.5 Jäckel values meet it.
-Halley refuses four rows for which v0.2.4 returned values within their wide consistency sets.
+**Coverage against v0.2.4.** The x86-64 development set has 1,962 strict rows in the
+Jäckel domain. NumPy Jäckel returns finite values on 1,927 rows, all within the tolerance.
+v0.2.4 returned 1,810 finite values (50 outside the tolerance) and v0.2.5 returned 1,669.
+The 177 rows which v0.2.4 solved within tolerance and v0.2.5 refused are all solved again.
+
+The other 35 refusals (36 on the autograd wrappers) are near-at-the-money quotes one or
+two ULPs above the lower bound with normalised prices near 10⁻¹⁷. The verification check cannot reprice them on the lower side.
+On PyTorch and JAX, v0.2.4 returned finite values on 1,926–1,938 of the 1,962 rows, but only
+1,299–1,330 met the tolerance. The JAX routes return 11 fewer finite values than v0.2.4
+on this set, all of them in this group. On the three stress sets, every route meets the
+coverage floor.
 
 **Finite values outside the tolerance.** On the stress set, 1–5 finite Jäckel
 values per route exceed the full tolerance without a signal. Among these misses, the
