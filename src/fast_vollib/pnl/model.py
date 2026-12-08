@@ -10,14 +10,22 @@ from typing import Any, cast
 
 import numpy as np
 
-from ..instruments import EuropeanOptionBatch, VanillaMarketInputs, payoff
+from ..instruments import AmericanOptionBatch, EuropeanOptionBatch, VanillaMarketInputs, payoff
 from ..observations.records import digest
 from ..portfolio import PositionSnapshot, year_fraction
 from ..portfolio._validate import money
 from ..portfolio.contracts import require_standard
 from ..portfolio.serialization import snapshot_to_dict
 from ..types import BackendLiteral, ModelLiteral
-from .assumptions import FlatVol, HorizonMarket, PerLegVol, SurfaceVol, SurfaceVolSamples
+from .assumptions import (
+    AMERICAN_CAVEAT,
+    AmericanPolicy,
+    FlatVol,
+    HorizonMarket,
+    PerLegVol,
+    SurfaceVol,
+    SurfaceVolSamples,
+)
 from .errors import PnLError, PnLHorizonError
 from .evaluate import _unit_contract
 from .results import PnLProfile, ResultMeta, _owned
@@ -42,6 +50,8 @@ class _Grid:
     convention: str
     proxy: bool
     epsilon: float
+    american_legs: Any = None
+    american: AmericanPolicy | None = None
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -66,6 +76,7 @@ def _grid(
     chunk_rows: int | None,
     *,
     proxy: bool,
+    american_policy: AmericanPolicy | None = None,
 ) -> _Grid:
     from ..simulation.scenario import horizon_tolerance
 
@@ -99,10 +110,20 @@ def _grid(
         raise PnLError("chunk_rows must be positive")
     legs = snapshot.position.legs
     american = any(x.contract.exercise == "american" for x in legs)
+    if american_policy is not None and not isinstance(american_policy, AmericanPolicy):
+        raise PnLError("american= requires an explicit AmericanPolicy")
+    if proxy and american_policy is not None:
+        raise PnLError("the European proxy route does not take an American policy")
     if proxy and not american:
         raise PnLError("European proxy requires at least one American live leg")
-    if not proxy and american:
-        raise PnLError("standard model valuation refuses American legs; use european_proxy_profile")
+    if american_policy is not None and not american:
+        raise PnLError("an American policy requires at least one American live leg")
+    if not proxy and american and american_policy is None:
+        raise PnLError(
+            "American legs need an explicit early-exercise engine: pass "
+            "american=AmericanPolicy(method='lattice') (or 'baw'); "
+            "european_proxy_profile remains available as a European illustration"
+        )
     maturities = []
     for leg in legs:
         c = leg.contract
@@ -139,6 +160,10 @@ def _grid(
         convention,
         proxy,
         epsilon,
+        np.asarray([x.contract.exercise == "american" for x in legs], dtype=bool)
+        if american_policy is not None
+        else np.zeros(len(legs), dtype=bool),
+        american_policy,
     )
 
 
@@ -291,27 +316,53 @@ def _price_rows(
         if model == "black"
         else grid.spot[si]
     )
-    batch = EuropeanOptionBatch.from_arrays(
-        option_type=grid.flags[li],
-        strike=grid.strikes[li],
-        maturity=remaining,
-        underlier=grid.snapshot.position.underlier,
-        notional=1.0,
-    )
-    inputs = VanillaMarketInputs(
-        underlying=underlying,
-        rate=market.rate,
-        dividend_yield=market.dividend_yield,
-        volatility=sigma,
-    )
-    prices: Any = price_instrument(
-        batch,
-        inputs,
-        model=cast(ModelLiteral, model),
-        backend=cast(BackendLiteral, backend),
-        return_as="numpy",
-    )
-    return np.asarray(prices, dtype=np.float64) * grid.sizes[li]
+    prices = np.empty(li.size, dtype=np.float64)
+    american = grid.american_legs[li] if grid.american_legs is not None else np.zeros(li.size, bool)
+    for is_american in (False, True):
+        rows = np.flatnonzero(american == is_american)
+        if not rows.size:
+            continue
+        columns = dict(
+            option_type=grid.flags[li[rows]],
+            strike=grid.strikes[li[rows]],
+            maturity=remaining[rows],
+            underlier=grid.snapshot.position.underlier,
+            notional=1.0,
+        )
+        inputs = VanillaMarketInputs(
+            underlying=np.broadcast_to(underlying, li.shape)[rows],
+            rate=market.rate,
+            dividend_yield=market.dividend_yield,
+            volatility=np.broadcast_to(sigma, li.shape)[rows],
+        )
+        if is_american:
+            policy = grid.american
+            assert policy is not None
+            # The early-exercise engines run on NumPy or Numba; a GPU backend
+            # request for the European legs does not reach them.
+            engine_backend = backend if backend in ("auto", "numpy", "numba") else "auto"
+            if policy.method == "baw":
+                engine_backend = "numpy"
+            values: Any = price_instrument(
+                AmericanOptionBatch.from_arrays(**columns),
+                inputs,
+                model=cast(ModelLiteral, model),
+                backend=cast(BackendLiteral, engine_backend),
+                return_as="numpy",
+                method=policy.method,
+                steps=policy.steps,
+                tree=policy.tree,
+            )
+        else:
+            values = price_instrument(
+                EuropeanOptionBatch.from_arrays(**columns),
+                inputs,
+                model=cast(ModelLiteral, model),
+                backend=cast(BackendLiteral, backend),
+                return_as="numpy",
+            )
+        prices[rows] = np.asarray(values, dtype=np.float64)
+    return prices * grid.sizes[li]
 
 
 def _vol_meta(vol: Any, market: HorizonMarket, backend: str) -> str:
@@ -361,8 +412,11 @@ def _meta(
 ) -> ResultMeta:
     s = grid.snapshot
     caveats = []
+    basis = "european_proxy" if grid.proxy else "model_american" if grid.american else "model"
     if grid.proxy:
         caveats.append(PROXY_CAVEAT)
+    elif grid.american is not None:
+        caveats.append(AMERICAN_CAVEAT)
     elif any(x.contract.settlement.value == "physical" for x in s.position.legs):
         caveats.append(
             "European model/intrinsic-equivalent illustration; physical delivery and settlement lifecycle are not modelled."
@@ -372,10 +426,12 @@ def _meta(
     source_data = json.loads(_vol_meta(vol, market, backend))
     if evaluation_digest is not None:
         source_data["evaluation_sha256"] = evaluation_digest
+    if grid.american is not None:
+        source_data["american"] = grid.american.to_dict()
     source = json.dumps(source_data, sort_keys=True, allow_nan=False)
     return ResultMeta(
         origin=s.origin,
-        basis="european_proxy" if grid.proxy else "model",
+        basis=basis,
         valuation_time=s.valuation_time,
         knowledge_cutoff=s.knowledge_cutoff,
         knowledge_label=s.knowledge_label,
@@ -383,9 +439,7 @@ def _meta(
         observations_digest=s.observations_digest,
         currency=s.currency,
         caveat=" ".join(caveats) or None,
-        terminal_assumption="not_applicable:european_proxy"
-        if grid.proxy
-        else "not_applicable:model",
+        terminal_assumption="not_applicable:" + basis,
         accounting_policy=s.accounting_policy,
         time_policy=grid.convention,
         model=model,
@@ -424,13 +478,16 @@ def _evaluate(
     chunk_rows: int | None = None,
     diagnostic: bool = False,
     proxy: bool = False,
+    american: AmericanPolicy | None = None,
 ) -> PnLProfile:
     _model_market(market, model)
     if market.volatility is None:
         raise PnLError("deterministic repricing requires an explicit volatility assumption")
     if type(diagnostic) is not bool or backend not in ("auto", "numpy", "torch", "jax", "numba"):
         raise PnLError("explicit supported backend and boolean diagnostic required")
-    grid = _grid(snapshot, spot, horizons, convention, chunk_rows, proxy=proxy)
+    grid = _grid(
+        snapshot, spot, horizons, convention, chunk_rows, proxy=proxy, american_policy=american
+    )
     costs = money(future_costs, nonnegative=True)
     values = np.full(grid.shape, np.nan)
     valid = np.zeros(grid.shape, dtype=bool)
@@ -542,8 +599,15 @@ def pnl_at_horizon(
     future_costs: Decimal = Decimal("0"),
     chunk_rows: int | None = None,
     diagnostic: bool = False,
+    american: AmericanPolicy | None = None,
 ) -> PnLProfile:
-    """European model inventory plus nominal cash, up to the earliest live expiry."""
+    """Model inventory plus nominal cash, up to the earliest live expiry.
+
+    European legs use the closed form.  American legs are refused unless
+    ``american=AmericanPolicy(...)`` names the early-exercise engine; the result
+    then has basis ``"model_american"`` and carries
+    :data:`~fast_vollib.pnl.assumptions.AMERICAN_CAVEAT`.
+    """
     return _evaluate(
         snapshot,
         spot,
@@ -555,4 +619,5 @@ def pnl_at_horizon(
         future_costs=future_costs,
         chunk_rows=chunk_rows,
         diagnostic=diagnostic,
+        american=american,
     )

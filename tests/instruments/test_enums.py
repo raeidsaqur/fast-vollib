@@ -49,7 +49,7 @@ EXPECTED_VALUES = {
         "digital_asset",
         "other",
     ],
-    ExerciseStyle: ["european"],
+    ExerciseStyle: ["european", "american"],
     AveragingMethod: ["arithmetic", "geometric"],
     BarrierType: ["up_and_in", "up_and_out", "down_and_in", "down_and_out"],
     InstrumentKind: [
@@ -57,6 +57,7 @@ EXPECTED_VALUES = {
         "forward",
         "future",
         "european_option",
+        "american_option",
         "binary_option",
         "asian_option",
         "barrier_option",

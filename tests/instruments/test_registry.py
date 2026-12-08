@@ -7,6 +7,7 @@ import dataclasses
 import pytest
 
 from fast_vollib.instruments import (
+    AmericanOption,
     AsianOption,
     Asset,
     BarrierOption,
@@ -35,6 +36,7 @@ EXPECTED_TYPES = {
     "forward": Forward,
     "future": Future,
     "european_option": EuropeanOption,
+    "american_option": AmericanOption,
     "binary_option": BinaryOption,
     "asian_option": AsianOption,
     "barrier_option": BarrierOption,
@@ -94,9 +96,9 @@ def test_lookup_by_type_id(type_id: str) -> None:
 
 def test_unknown_type_id_names_the_known_ones() -> None:
     with pytest.raises(UnsupportedInstrumentError) as excinfo:
-        instrument_type("american_option")
+        instrument_type("bermudan_option")
     message = str(excinfo.value)
-    assert "american_option" in message
+    assert "bermudan_option" in message
     assert "european_option" in message
 
 
@@ -120,6 +122,7 @@ def test_payoff_requirements_are_declared_per_type() -> None:
         "forward": PayoffRequirement.TERMINAL,
         "future": PayoffRequirement.TERMINAL,
         "european_option": PayoffRequirement.TERMINAL,
+        "american_option": PayoffRequirement.TERMINAL,
         "binary_option": PayoffRequirement.TERMINAL,
         "asian_option": PayoffRequirement.PATH,
         "barrier_option": PayoffRequirement.PATH,

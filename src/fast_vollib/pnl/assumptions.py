@@ -22,6 +22,41 @@ def finite(value: Any, name: str, *, nonnegative: bool = False, positive: bool =
     return result
 
 
+#: Fixed caveat carried by every American model result.
+AMERICAN_CAVEAT = (
+    "American model value at each horizon, for a leg still alive at that horizon; "
+    "exercise or assignment before the horizon is not path-modelled, and discrete "
+    "dividends, delivery and pin risk are not modelled."
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AmericanPolicy:
+    """The early-exercise engine that values American legs, named explicitly.
+
+    ``method`` is ``"lattice"`` (binomial reference; ``steps`` and ``tree``
+    apply) or ``"baw"`` (Barone-Adesi-Whaley approximation).  See
+    :mod:`fast_vollib.american`.
+    """
+
+    method: str
+    steps: int = 201
+    tree: str = "lr"
+
+    def __post_init__(self) -> None:
+        if self.method not in ("lattice", "baw"):
+            raise PnLError("American policy method must be 'lattice' or 'baw'")
+        if isinstance(self.steps, (bool, np.bool_)) or not isinstance(self.steps, int):
+            raise PnLError("American lattice steps must be an integer")
+        if self.steps < 3 or self.tree not in ("lr", "crr"):
+            raise PnLError("American lattice needs at least 3 steps and tree 'lr' or 'crr'")
+
+    def to_dict(self) -> dict[str, Any]:
+        if self.method == "baw":
+            return {"method": "baw"}
+        return {"method": "lattice", "steps": self.steps, "tree": self.tree}
+
+
 @dataclass(frozen=True, slots=True)
 class FlatVol:
     sigma: float

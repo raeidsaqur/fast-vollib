@@ -38,7 +38,7 @@ class SurfaceSensitivityBand:
 
         if (
             not isinstance(self.meta, ResultMeta)
-            or self.meta.basis not in ("model", "european_proxy")
+            or self.meta.basis not in ("model", "european_proxy", "model_american")
             or not self.meta.caveat
             or BAND_CAVEAT not in self.meta.caveat
         ):
@@ -119,8 +119,10 @@ class SurfaceSensitivityBand:
             ):
                 raise PnLError("band contract world/currency/size disagrees")
             american |= contract.exercise == "american"
-        if american != proxy:
-            raise PnLError("American surface sensitivity requires a separately typed proxy")
+        if american != (proxy or self.meta.basis == "model_american"):
+            raise PnLError(
+                "American surface sensitivity requires an American policy or the typed proxy"
+            )
         if not np.isfinite(self.samples[self.valid]).all():
             raise PnLError("valid band cells must be finite")
         if not np.isnan(self.samples[~self.valid]).all():

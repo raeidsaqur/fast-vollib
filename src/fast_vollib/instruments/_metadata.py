@@ -41,7 +41,7 @@ from .exotics import (
 )
 from .fixed_income import FixedRateBond, ZeroCouponBond
 from .forwards import Forward, Future
-from .options import EuropeanOption
+from .options import AmericanOption, EuropeanOption
 
 __all__ = [
     "INSTRUMENT_REF_FIELDS",
@@ -353,6 +353,25 @@ TYPE_SPECS: tuple[TypeSpec, ...] = (
         python_type=EuropeanOption,
         payoff_requirement=PayoffRequirement.TERMINAL,
         description="Option on a single underlier, exercisable only at maturity.",
+        fields=(
+            _INSTRUMENT_ID,
+            _UNDERLIER,
+            _OPTION_TYPE,
+            _STRIKE,
+            _MATURITY,
+            _SETTLEMENT,
+            _NOTIONAL,
+        ),
+    ),
+    TypeSpec(
+        type_id=InstrumentKind.AMERICAN_OPTION.value,
+        kind=InstrumentKind.AMERICAN_OPTION,
+        python_type=AmericanOption,
+        payoff_requirement=PayoffRequirement.TERMINAL,
+        description=(
+            "Option on a single underlier, exercisable at any time up to maturity. "
+            "Its payoff is the exercise value at the state supplied."
+        ),
         fields=(
             _INSTRUMENT_ID,
             _UNDERLIER,

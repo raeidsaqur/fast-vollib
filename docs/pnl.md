@@ -200,4 +200,6 @@ are refused. See `examples/quote_marks.py` for a synthetic offline figure.
 For batched European horizon repricing, coherent IV-sensitivity bands, explicit
 Greek report units and terminal-law profit probability, see
 [Horizon valuation and terminal laws](horizon_pnl.md). American pre-expiry model
-valuation is refused; the European proxy is a separate, qualified result type.
+valuation needs an explicit `american=AmericanPolicy(...)`; see
+[American Exercise](american.md). The European proxy remains a separate, qualified
+result type.

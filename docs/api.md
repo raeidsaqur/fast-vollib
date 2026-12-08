@@ -839,6 +839,15 @@ code typically leaves the hook off.
 
 ---
 
+## American exercise
+
+`fast_vollib.american` exports `american_price`, `american_greeks` and
+`american_implied_volatility`. Each takes the functional arguments
+(`flag, S, K, t, r, sigma, q=None`; the implied-volatility function takes
+`price` first and no `sigma`), plus the required keywords `model=` and
+`method="lattice" | "baw"`. The lattice also takes `steps=` (default 201) and
+`tree="lr" | "crr"`. See [American Exercise](american.md).
+
 ## Instruments
 
 `fast_vollib.instruments` is a separate, optional namespace: contract objects
@@ -853,9 +862,9 @@ from fast_vollib.instruments import EuropeanOption, VanillaMarketInputs, price_i
 
 | Group | Names |
 |---|---|
-| Contracts | `Asset`, `Forward`, `Future`, `EuropeanOption`, `InstrumentRef`, `Instrument`, `Derivative` |
+| Contracts | `Asset`, `Forward`, `Future`, `EuropeanOption`, `AmericanOption`, `InstrumentRef`, `Instrument`, `Derivative` |
 | Digital and path-dependent contracts | `BinaryOption`, `AsianOption`, `BarrierOption`, `LookbackOption`, `VarianceSwap` |
-| Batches and coordinates | `EuropeanOptionBatch`, `moneyness`, `log_moneyness`, `time_to_maturity`, `forward_price` |
+| Batches and coordinates | `EuropeanOptionBatch`, `AmericanOptionBatch`, `moneyness`, `log_moneyness`, `time_to_maturity`, `forward_price` |
 | Market inputs | `VanillaMarketInputs` |
 | Payoffs and adapters | `payoff`, `payoff_requirement`, `price_instrument`, `greeks_instrument`, `implied_volatility_instrument` |
 | Discovery | `instrument_types`, `instrument_type`, `InstrumentTypeInfo`, `capabilities`, `CapabilitySet` |
@@ -1050,7 +1059,7 @@ variants, timing and fee policies.
 
 ## Horizon valuation and terminal laws
 
-`fast_vollib.pnl` exports `HorizonMarket`, `FlatVol`, `PerLegVol`, `SurfaceVol`,
+`fast_vollib.pnl` exports `HorizonMarket`, `AmericanPolicy`, `AMERICAN_CAVEAT`, `FlatVol`, `PerLegVol`, `SurfaceVol`,
 `SurfaceVolSamples`, `ProportionalCarry`, `pnl_at_horizon`, `repricing_index`,
 `pnl_at_horizon_samples`, `SurfaceSensitivityBand`, `plot_pnl_band`,
 `export_surface_band`, `EuropeanProxyProfile`, `EuropeanProxySensitivityBand`,

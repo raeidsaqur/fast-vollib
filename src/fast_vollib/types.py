@@ -14,6 +14,7 @@ InstrumentKindLiteral = Literal[
     "forward",
     "future",
     "european_option",
+    "american_option",
     "binary_option",
     "asian_option",
     "barrier_option",
@@ -22,5 +23,5 @@ InstrumentKindLiteral = Literal[
     "zero_coupon_bond",
     "fixed_rate_bond",
 ]
-ExerciseLiteral = Literal["european"]
+ExerciseLiteral = Literal["european", "american"]
 IVSolverLiteral = Literal["halley", "jackel"]
