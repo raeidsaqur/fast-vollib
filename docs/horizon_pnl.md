@@ -91,10 +91,19 @@ writes JSON/CSV and an optional supplied figure. JSON uses the strict
 `pnl.surface_sensitivity/1` schema; values, masks, identities, weights, listed terms
 and caveats survive export. Unknown fields or result types are refused.
 
-## American contracts and the separate proxy
+## American contracts
 
-Standard `pnl_at_horizon`, sampled model valuation and `position_greeks` refuse
-American live legs. `european_proxy_profile` requires at least one American leg and
+`pnl_at_horizon`, `pnl_at_horizon_samples` and `position_greeks` value American
+live legs when `american=AmericanPolicy(method="lattice" | "baw")` names the
+early-exercise engine. European legs in the same book keep the closed form. The
+result has basis `model_american` and carries a fixed caveat: the value at each
+horizon is for a leg still alive then, and exercise or assignment before the
+horizon is not path-modelled. Without a policy, American legs are refused. See
+[American Exercise](american.md).
+
+### The European proxy
+
+`european_proxy_profile` requires at least one American leg and
 returns `EuropeanProxyProfile`, retaining the source designation and this caveat:
 
 > European surrogate illustration; not an American valuation or executable close
@@ -105,7 +114,8 @@ proxy curves; JSON/CSV retain the proxy type and caveat. Relabelling a serialize
 proxy as a standard result is refused. Proxy curves do not produce American Greeks,
 profit probabilities or validated wealth-risk measures. There is no exercise,
 assignment, settlement or funding lifecycle implementation. Observed quote marks
-remain a separate supported route for American options.
+remain a separate supported route for American options. Prefer `american=` for
+American valuation; the proxy remains as an illustration.
 
 ## Position Greeks
 

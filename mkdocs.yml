@@ -81,6 +81,7 @@ nav:
       - Surface Models: surface_models.md
       - Surface-Fit Diagnostics: diagnostics.md
       - Instruments: instruments.md
+      - American Exercise: american.md
       - Fixed Income: fixed_income.md
       - Simulation: simulation.md
       - Observation Records: observations.md

@@ -47,7 +47,7 @@ from .exotics import (
 )
 from .fixed_income import FixedRateBond, ZeroCouponBond
 from .forwards import Forward, Future
-from .options import EuropeanOption
+from .options import AmericanOption, EuropeanOption
 
 if TYPE_CHECKING:
     from ..types import BackendLiteral
@@ -97,6 +97,12 @@ class CapabilitySet:
         payment schedule for this type. False for every contract evaluated
         through the payoff dispatcher: a terminal payoff is one amount at one
         horizon, not a schedule.
+    exercise_methods : frozenset[str]
+        Early-exercise engines (``"lattice"``, ``"baw"``) that price this
+        type.  Non-empty only for American options, which require one to be
+        named on every pricing call.  Implied volatility of an American option
+        is served by the engine, not by the European solvers, so
+        ``implied_volatility`` is empty for that type.
     present_value : bool
         Whether :func:`fast_vollib.pricing.present_value` values this type
         against a :class:`~fast_vollib.rates.DiscountCurve`. Reported separately
@@ -130,6 +136,7 @@ class CapabilitySet:
     simulation_autodiff: frozenset[BackendLiteral] = frozenset()
     cashflows: bool = False
     present_value: bool = False
+    exercise_methods: frozenset[str] = frozenset()
 
     def supports_price(self, model: PricingModel) -> bool:
         """Whether ``model`` has an analytic pricing kernel for this type."""
@@ -196,6 +203,22 @@ def _european_option_capabilities() -> CapabilitySet:
     )
 
 
+def _american_option_capabilities() -> CapabilitySet:
+    """Price and Greeks under every model through an explicit early-exercise engine.
+
+    No European solver inverts an American price, so ``implied_volatility`` is
+    empty; :func:`~fast_vollib.instruments.implied_volatility_instrument` reaches
+    the engine's own inversion when given ``method=``.  No Monte Carlo route:
+    the terminal simulator cannot value an early-exercise decision.
+    """
+    return CapabilitySet(
+        payoff=True,
+        price=_ALL_MODELS,
+        greeks=_ALL_MODELS,
+        exercise_methods=frozenset({"lattice", "baw"}),
+    )
+
+
 def _forward_capabilities() -> CapabilitySet:
     """A payoff and a simulated valuation, but no analytic pricing adapter.
 
@@ -248,6 +271,7 @@ def _no_capabilities() -> CapabilitySet:
 
 _CAPABILITY_BUILDERS: dict[type[Instrument], Callable[[], CapabilitySet]] = {
     EuropeanOption: _european_option_capabilities,
+    AmericanOption: _american_option_capabilities,
     BinaryOption: _simulated_only_capabilities,
     AsianOption: _simulated_only_capabilities,
     BarrierOption: _simulated_only_capabilities,

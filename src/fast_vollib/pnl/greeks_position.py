@@ -11,12 +11,13 @@ from typing import Any, Mapping, cast
 import numpy as np
 
 from .._array_api import get_namespace
-from ..instruments import EuropeanOptionBatch, VanillaMarketInputs
+from ..instruments import AmericanOptionBatch, EuropeanOptionBatch, VanillaMarketInputs
 from ..observations.records import digest
 from ..portfolio import PositionSnapshot, year_fraction
 from ..portfolio.contracts import require_standard
 from ..portfolio.serialization import snapshot_to_dict
 from ..types import BackendLiteral, ModelLiteral
+from .assumptions import AMERICAN_CAVEAT, AmericanPolicy
 from .errors import PnLError, PnLHorizonError
 from .results import ResultMeta, _owned
 
@@ -40,10 +41,11 @@ class PositionGreeks:
         object.__setattr__(self, "signed_sizes", tuple(self.signed_sizes))
         if len(self.contracts) != len(self.leg_ids) or len(self.signed_sizes) != len(self.leg_ids):
             raise PnLError("Greek contract/size axes disagree")
+        american_basis = self.meta.basis == "model_american"
         for contract in self.contracts:
             require_standard(contract)
             if (
-                contract.exercise != "european"
+                (contract.exercise != "european" and not american_basis)
                 or contract.currency != self.meta.currency
                 or contract.stamp.world_id != self.meta.world_id
             ):
@@ -70,8 +72,10 @@ class PositionGreeks:
                 or self.scaling_from_existing[key] <= 0
             ):
                 raise PnLError("Greek units/scaling must be explicit")
-        if self.meta.basis != "model":
-            raise PnLError("position Greeks require supported European model valuation")
+        if self.meta.basis not in ("model", "model_american"):
+            raise PnLError("position Greeks require supported model valuation")
+        if american_basis and not any(c.exercise == "american" for c in self.contracts):
+            raise PnLError("American Greek reports require an American source contract")
         for name, value in (
             ("per_leg", values),
             ("net", dict(self.net)),
@@ -106,7 +110,15 @@ def position_greeks(
     backend: str,
     convention: str,
     report_units: str = "existing",
+    american: AmericanPolicy | None = None,
 ) -> PositionGreeks:
+    """Per-leg and net Greeks of a live position.
+
+    European legs use the analytic kernels.  American legs are refused unless
+    ``american=AmericanPolicy(...)`` names the early-exercise engine, whose
+    Greeks (tree delta and gamma, finite differences otherwise) are then
+    reported in the same units; the report's basis is ``"model_american"``.
+    """
     from ..instruments import greeks_instrument
 
     if not isinstance(snapshot, PositionSnapshot) or not isinstance(market, VanillaMarketInputs):
@@ -123,12 +135,18 @@ def position_greeks(
         raise PnLError("report_units must be existing or annual_unit")
     year_fraction(snapshot.valuation_time, snapshot.valuation_time, convention=convention)
     legs = snapshot.position.legs
+    if american is not None:
+        if not isinstance(american, AmericanPolicy):
+            raise PnLError("american= requires an explicit AmericanPolicy")
+        if not any(x.contract.exercise == "american" for x in legs):
+            raise PnLError("an American policy requires at least one American live leg")
     maturity = []
     for leg in legs:
         require_standard(leg.contract)
-        if leg.contract.exercise == "american":
+        if leg.contract.exercise == "american" and american is None:
             raise PnLError(
-                "American Greeks are unsupported; European proxies do not produce Greeks"
+                "American legs need an explicit early-exercise engine: pass "
+                "american=AmericanPolicy(method='lattice') (or 'baw')"
             )
         if leg.contract.expiry_instant is None:
             raise PnLHorizonError("Greek maturity requires a resolved expiry instant")
@@ -163,20 +181,47 @@ def position_greeks(
             raise PnLError("Black-Scholes Greeks require explicit zero dividend yield")
         if model == "black_scholes_merton" and "dividend_yield" not in inputs:
             raise PnLError("BSM Greeks require explicit dividend yield")
-        batch = EuropeanOptionBatch.from_arrays(
-            option_type=[x.contract.option_type.value for x in legs],
-            strike=[float(x.contract.strike) for x in legs],
-            maturity=maturity,
-            underlier=snapshot.position.underlier,
-            notional=1.0,
-        )
-        raw = greeks_instrument(
-            batch,
-            VanillaMarketInputs(**inputs),
-            model=cast(ModelLiteral, model),
-            backend=cast(BackendLiteral, backend),
-            return_as="numpy",
-        )
+        is_american = np.asarray([x.contract.exercise == "american" for x in legs])
+        raw = {name: np.full(count, np.nan) for name in _NAMES}
+        for flag in (False, True):
+            rows = np.flatnonzero(is_american == flag)
+            if not rows.size:
+                continue
+            columns = dict(
+                option_type=[legs[i].contract.option_type.value for i in rows],
+                strike=[float(legs[i].contract.strike) for i in rows],
+                maturity=[maturity[i] for i in rows],
+                underlier=snapshot.position.underlier,
+                notional=1.0,
+            )
+            subset = VanillaMarketInputs(**{k: v[rows] for k, v in inputs.items()})
+            if flag:
+                assert american is not None
+                part = greeks_instrument(
+                    AmericanOptionBatch.from_arrays(**columns),
+                    subset,
+                    model=cast(ModelLiteral, model),
+                    backend=cast(
+                        BackendLiteral,
+                        "numpy"
+                        if american.method == "baw" or backend not in ("auto", "numpy", "numba")
+                        else backend,
+                    ),
+                    return_as="numpy",
+                    method=american.method,
+                    steps=american.steps,
+                    tree=american.tree,
+                )
+            else:
+                part = greeks_instrument(
+                    EuropeanOptionBatch.from_arrays(**columns),
+                    subset,
+                    model=cast(ModelLiteral, model),
+                    backend=cast(BackendLiteral, backend),
+                    return_as="numpy",
+                )
+            for name in _NAMES:
+                raw[name][rows] = np.asarray(part[name], dtype=float)
     else:
         raw = {name: np.empty(0) for name in _NAMES}
     scaling = {name: 1.0 for name in _NAMES}
@@ -202,25 +247,30 @@ def position_greeks(
             "market": {k: v.tolist() for k, v in inputs.items()},
             "report_units": report_units,
             "scaling": scaling,
+            **({"american": american.to_dict()} if american is not None else {}),
         },
         sort_keys=True,
     )
     meta = ResultMeta(
         origin=snapshot.origin,
-        basis="model",
+        basis="model_american" if american is not None else "model",
         valuation_time=snapshot.valuation_time,
         knowledge_cutoff=snapshot.knowledge_cutoff,
         knowledge_label=snapshot.knowledge_label,
         world_id=snapshot.world_id,
         observations_digest=snapshot.observations_digest,
         currency=snapshot.currency,
-        caveat=None,
-        terminal_assumption="not_applicable:model",
+        caveat=AMERICAN_CAVEAT if american is not None else None,
+        terminal_assumption="not_applicable:model_american"
+        if american is not None
+        else "not_applicable:model",
         accounting_policy=snapshot.accounting_policy,
         time_policy=convention,
         model=model,
         vol_source=source,
-        validation_status="analytic_european_greeks",
+        validation_status="american_engine_greeks"
+        if american is not None
+        else "analytic_european_greeks",
         schema_version="pnl.result/2",
         input_digest=digest(
             {

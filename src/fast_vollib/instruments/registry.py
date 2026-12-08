@@ -17,9 +17,9 @@ Examples
 --------
 >>> from fast_vollib.instruments import instrument_type, instrument_types
 >>> sorted(instrument_types())  # doctest: +NORMALIZE_WHITESPACE
-['asian_option', 'asset', 'barrier_option', 'binary_option', 'european_option',
- 'fixed_rate_bond', 'forward', 'future', 'lookback_option', 'variance_swap',
- 'zero_coupon_bond']
+['american_option', 'asian_option', 'asset', 'barrier_option', 'binary_option',
+ 'european_option', 'fixed_rate_bond', 'forward', 'future', 'lookback_option',
+ 'variance_swap', 'zero_coupon_bond']
 >>> info = instrument_type("european_option")
 >>> info.python_type.__name__, info.schema_version
 ('EuropeanOption', 1)

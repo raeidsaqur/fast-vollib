@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from .assumptions import (
+    AMERICAN_CAVEAT,
+    AmericanPolicy,
     FlatVol,
     HorizonMarket,
     PerLegVol,
@@ -47,6 +49,8 @@ from .results import PnLProfile, ResultMeta
 from .surface_samples import pnl_at_horizon_samples
 
 __all__ = [
+    "AMERICAN_CAVEAT",
+    "AmericanPolicy",
     "plot_pnl_band",
     "export_surface_band",
     "FlatVol",

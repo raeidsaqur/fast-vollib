@@ -85,8 +85,9 @@ inspect their terminal payoff, current quote indications and European model valu
   execution/activity cash comparisons; synthetic examples do not establish
   real-account reconciliation.
 
-Quote indications are not executable spread fills. American model valuation is
-not added: separate European surrogate reports retain exercise/delivery caveats.
+Quote indications are not executable spread fills. American legs are valued with
+an explicit early-exercise engine (`american=AmericanPolicy(method="lattice")`);
+separate European surrogate reports remain available with their caveats.
 Surface-sensitivity bands are not joint P&L probabilities, VaR or ES.
 
 See the [v0.2.4 changelog](https://raeidsaqur.github.io/fast-vollib/changelog/#024-2026-10-18),

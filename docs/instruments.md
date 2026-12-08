@@ -146,6 +146,7 @@ registry does not have.
 | `Forward` | `forward` | yes | terminal | — | — | — | yes | no | no |
 | `Future` | `future` | yes | terminal | — | — | — | no | no | no |
 | `EuropeanOption` | `european_option` | yes | terminal | black, bs, bsm | black, bs, bsm | black: halley, jackel; bs: halley, jackel; bsm: halley, jackel | yes | no | no |
+| `AmericanOption` | `american_option` | yes | terminal | black, bs, bsm | black, bs, bsm | — | no | no | no |
 | `BinaryOption` | `binary_option` | yes | terminal | — | — | — | yes | no | no |
 | `AsianOption` | `asian_option` | yes | path | — | — | — | yes | no | no |
 | `BarrierOption` | `barrier_option` | yes | path | — | — | — | yes | no | no |
@@ -180,8 +181,10 @@ terminal formula coincides with a forward's, so simulating it would return a
 plausible number — but a future's economics are a stream of daily variation
 margin, which this library does not model.
 
-American and Bermudan exercise are not represented. The registry contains only
-instrument types with supported behaviour.
+`AmericanOption` is priced through an explicit early-exercise engine
+(`method="lattice"` or `"baw"`), never through the European kernels; see
+[American Exercise](american.md). Bermudan exercise is not represented. The
+registry contains only instrument types with supported behaviour.
 
 ## Differentiability
 

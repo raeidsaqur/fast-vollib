@@ -53,6 +53,7 @@ Examples
 
 from __future__ import annotations
 
+from .american_batch import AmericanOptionBatch
 from .base import Asset, Derivative, Instrument, InstrumentRef
 from .batch import (
     EuropeanOptionBatch,
@@ -100,7 +101,7 @@ from .fixed_income import (
 )
 from .forwards import Forward, Future
 from .market import VanillaMarketInputs
-from .options import EuropeanOption
+from .options import AmericanOption, EuropeanOption
 from .payoffs import payoff, payoff_requirement
 from .pricing import (
     greeks_instrument,
@@ -153,6 +154,8 @@ __all__ = [
     "Future",
     "Forward",
     "EuropeanOption",
+    "AmericanOption",
+    "AmericanOptionBatch",
     "AssetClass",
     "Derivative",
     "ExerciseStyle",
