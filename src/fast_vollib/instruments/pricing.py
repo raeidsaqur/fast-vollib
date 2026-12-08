@@ -66,6 +66,7 @@ from ..models import fast_black, fast_black_scholes, fast_black_scholes_merton
 from ..utils.broadcast import maybe_format_data_and_broadcast, preprocess_flags
 from ..utils.formatting import format_greeks_output, format_named_output
 from ..utils.validation import validate_data
+from .american_batch import AmericanOptionBatch
 from .base import Instrument
 from .batch import EuropeanOptionBatch
 from .capabilities import capabilities
@@ -128,8 +129,6 @@ def _resolve_solver(solver: IVSolver | IVSolverLiteral) -> IVSolver:
 
 
 def _is_american(instrument_or_batch: object) -> bool:
-    from .american_batch import AmericanOptionBatch
-
     return isinstance(instrument_or_batch, (AmericanOption, AmericanOptionBatch))
 
 
@@ -259,7 +258,7 @@ def _finalize(
 
 
 def price_instrument(
-    instrument_or_batch: Instrument | EuropeanOptionBatch,
+    instrument_or_batch: Instrument | EuropeanOptionBatch | AmericanOptionBatch,
     market: VanillaMarketInputs,
     *,
     model: PricingModel | ModelLiteral,
@@ -411,7 +410,7 @@ def price_instrument(
 
 
 def greeks_instrument(
-    instrument_or_batch: Instrument | EuropeanOptionBatch,
+    instrument_or_batch: Instrument | EuropeanOptionBatch | AmericanOptionBatch,
     market: VanillaMarketInputs,
     *,
     model: PricingModel | ModelLiteral,
@@ -539,7 +538,7 @@ def _native_jackel_route(namespace_name: str) -> Any:
 
 
 def implied_volatility_instrument(
-    instrument_or_batch: Instrument | EuropeanOptionBatch,
+    instrument_or_batch: Instrument | EuropeanOptionBatch | AmericanOptionBatch,
     market: VanillaMarketInputs,
     *,
     model: PricingModel | ModelLiteral,
@@ -667,11 +666,7 @@ def implied_volatility_instrument(
     resolved_solver = _resolve_solver(solver)
     terms = _terms_of(instrument_or_batch)
 
-    cls = (
-        EuropeanOption
-        if isinstance(instrument_or_batch, EuropeanOptionBatch)
-        else type(instrument_or_batch)
-    )
+    cls = _capability_type(instrument_or_batch)
     solvers = capabilities(cls).solvers_for(resolved)
     if resolved_solver not in solvers:
         available = ", ".join(sorted(repr(s.value) for s in solvers)) or "no solver"

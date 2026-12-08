@@ -13,6 +13,30 @@ separate changelog entries.
 
 ## [Unreleased]
 
+### Added
+
+- **American exercise.** The new `fast_vollib.american` module prices American
+  options with two engines, which you always name with `method=`:
+  a Leisen–Reimer or CRR binomial lattice (`"lattice"`), and the
+  Barone-Adesi–Whaley approximation (`"baw"`). It covers the `black_scholes`,
+  `black_scholes_merton` and `black` models. It also provides Greeks in the
+  units of `get_all_greeks`, and implied volatility.
+  The lattice has a NumPy kernel and a Numba kernel.
+- **`AmericanOption` and `AmericanOptionBatch`.** These are new instrument types
+  (`american_option`), with `ExerciseStyle.AMERICAN` and
+  `CapabilitySet.exercise_methods`. `price_instrument`, `greeks_instrument` and
+  `implied_volatility_instrument` take `method=`, `steps=` and `tree=`.
+  American contracts require `method=`, and European contracts refuse it.
+- **American legs in P&L.** `pnl_at_horizon`, `pnl_at_horizon_samples` and
+  `position_greeks` take `american=AmericanPolicy(...)`. The result has the new
+  basis `model_american` and keeps a fixed American caveat.
+  Mixed European/American books are priced leg by leg.
+
+### Unchanged
+
+- Without `american=`, American legs are refused as before.
+  `european_proxy_profile` and `european_proxy_samples` still work.
+
 ---
 
 ## [0.2.5] — 2026-11-20

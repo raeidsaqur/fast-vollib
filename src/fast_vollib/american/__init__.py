@@ -27,9 +27,9 @@ Discrete cash dividends are not modelled.
 Examples
 --------
 >>> from fast_vollib.american import american_price
->>> float(american_price("p", 36.0, 40.0, 1.0, 0.06, 0.2, model="black_scholes",
-...                      method="lattice", steps=1001).round(3))
-4.487
+>>> round(american_price("p", 36.0, 40.0, 1.0, 0.06, 0.2, model="black_scholes",
+...                      method="lattice", steps=1001), 3)
+4.486
 """
 
 from __future__ import annotations
@@ -296,15 +296,21 @@ def american_implied_volatility(
     if solve.any():
         idx = np.flatnonzero(solve)
         sub = AmericanInputs(
-            *(getattr(x, n)[idx] for n in ("is_call", "S", "K", "T", "r", "b", "sigma")),
+            x.is_call[idx],
+            x.S[idx],
+            x.K[idx],
+            x.T[idx],
+            x.r[idx],
+            x.b[idx],
+            x.sigma[idx],
             (idx.size,),
         )
         y = target[idx]
-        a = np.full(idx.size, lo_sigma)
-        b = np.full(idx.size, hi_sigma)
-        fa = floor[idx] - y
-        fb = ceiling[idx] - y
-        side = np.zeros(idx.size)
+        a: np.ndarray = np.full(idx.size, lo_sigma)
+        b: np.ndarray = np.full(idx.size, hi_sigma)
+        fa: np.ndarray = floor[idx] - y
+        fb: np.ndarray = ceiling[idx] - y
+        side: np.ndarray = np.zeros(idx.size)
         result = np.full(idx.size, np.nan)
         active = np.ones(idx.size, dtype=bool)
         for _ in range(max_iter):

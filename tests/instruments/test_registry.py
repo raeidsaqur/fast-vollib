@@ -7,12 +7,12 @@ import dataclasses
 import pytest
 
 from fast_vollib.instruments import (
+    AmericanOption,
     AsianOption,
     Asset,
     BarrierOption,
     BinaryOption,
     CapabilitySet,
-    AmericanOption,
     EuropeanOption,
     FixedRateBond,
     Forward,
