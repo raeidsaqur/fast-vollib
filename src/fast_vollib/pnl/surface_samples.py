@@ -36,6 +36,7 @@ def _sampled(
     diagnostic: bool = False,
     union_point_limit: int = DEFAULT_UNION_POINT_LIMIT,
     proxy: bool = False,
+    american: Any = None,
 ) -> SurfaceSensitivityBand:
     from ..surface import SurfacePoints, SurfaceSamples
     from .serialization import _encode
@@ -49,7 +50,9 @@ def _sampled(
         raise PnLError("explicit supported backend and boolean diagnostic required")
     if type(union_point_limit) is not int or union_point_limit < 1:
         raise PnLError("union_point_limit must be positive")
-    grid = _grid(snapshot, spot, horizons, convention, chunk_rows, proxy=proxy)
+    grid = _grid(
+        snapshot, spot, horizons, convention, chunk_rows, proxy=proxy, american_policy=american
+    )
     costs = money(future_costs, nonnegative=True)
     nrows = int(np.prod(grid.shape))
     point_index = np.full(nrows, -1, dtype=np.int64)

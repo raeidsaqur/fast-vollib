@@ -85,6 +85,7 @@ class ResultMeta:
             ("pnl.result/2", "quote_mark"),
             ("pnl.result/2", "model"),
             ("pnl.result/2", "european_proxy"),
+            ("pnl.result/2", "model_american"),
         ):
             raise PnLError("unsupported result schema/basis")
         if self.basis == "quote_mark" and (
@@ -97,12 +98,17 @@ class ResultMeta:
             raise PnLError("unknown result origin")
         if (self.origin == "hypothetical") == (self.world_id == "actual"):
             raise PnLError("result origin/world disagree")
-        if self.basis in ("model", "european_proxy") and (
+        if self.basis in ("model", "european_proxy", "model_american") and (
             self.terminal_assumption != "not_applicable:" + self.basis
             or self.model not in ("black", "black_scholes", "black_scholes_merton")
             or self.time_policy not in ("act_365", "act_365_25", "act_360")
         ):
             raise PnLError("model results require their explicit model, day count and basis")
+        if self.basis == "model_american":
+            from .assumptions import AMERICAN_CAVEAT
+
+            if not self.caveat or AMERICAN_CAVEAT not in self.caveat:
+                raise PnLError("American model results must retain their caveat")
         if self.basis == "expiry_intrinsic" and self.terminal_assumption not in (
             "standard_intrinsic_equivalent",
             "hold_to_expiry_no_early_exercise",
@@ -250,6 +256,10 @@ class PnLProfile:
                     or not self.meta.caveat
                 ):
                     raise PnLError("report must retain American/physical terminal caveat")
+        if self.meta.basis == "model_american" and not any(
+            c.exercise == "american" for c in self.contracts
+        ):
+            raise PnLError("American model profiles require an American source contract")
         if any(
             horizon is not None and (not np.isfinite(horizon) or horizon < 0)
             for horizon in self.horizons

@@ -4,6 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+_BASIS_LABEL = {
+    "european_proxy": "European proxy",
+    "model": "European model",
+    "model_american": "American model",
+}
+
 
 def _plt() -> Any:
     try:
@@ -59,13 +65,13 @@ def plot_pnl(
                 label = (
                     (f"Expiry {profile.target_date}" if profile.target_date else "Closed trade")
                     if profile.meta.basis == "expiry_intrinsic"
-                    else f"{'European proxy' if profile.meta.basis == 'european_proxy' else 'European model'} at +{horizon:g} years"
+                    else f"{_BASIS_LABEL.get(profile.meta.basis, 'European model')} at +{horizon:g} years"
                 )
                 style = (
                     "-."
                     if profile.meta.basis == "european_proxy"
                     else "--"
-                    if profile.meta.basis == "model"
+                    if profile.meta.basis in ("model", "model_american")
                     else ("-", "--", "-.", ":")[j % 4]
                 )
                 ax.plot(
@@ -136,7 +142,7 @@ def plot_pnl_band(
         fig, ax = plt.subplots()
     else:
         fig = ax.figure
-    label = "European proxy" if band.meta.basis == "european_proxy" else "European model"
+    label = _BASIS_LABEL.get(band.meta.basis, "European model")
     ax.fill_between(
         band.spot, values[0], values[2], alpha=0.2, label="Surface-sample quantile range"
     )
