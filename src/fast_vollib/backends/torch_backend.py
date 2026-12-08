@@ -9,6 +9,8 @@ from ..types import ModelLiteral, OnErrorLiteral
 from . import _iv_common as _ivc
 
 if TYPE_CHECKING:
+    import torch
+
     from .._typing import FlagArray, Float1D, OptionalFloat1D  # noqa: F401
 
 
@@ -88,7 +90,7 @@ def _device():
 # Pinned memory buffer pool for faster H2D transfers (~1.75x vs pageable)
 # ---------------------------------------------------------------------------
 
-_pinned_pool: "dict[str, object]" = {}  # key → pinned CPU tensor
+_pinned_pool: dict[str, torch.Tensor] = {}  # key → pinned CPU tensor
 
 
 def _to_tensor_pinned(arr: np.ndarray, key: str, device) -> "torch.Tensor":

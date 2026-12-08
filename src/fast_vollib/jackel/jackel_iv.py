@@ -1712,6 +1712,7 @@ def jackel_iv_black(
         sqrt_T_f = math.sqrt(max(T_f, 0.0))
         # Broadcast scalar is_call to match K shape for the numba kernel
         N = len(K)
+        is_call_1d: np.ndarray
         if is_call_arr.ndim == 0:
             is_call_1d = np.full(N, bool(is_call_arr), dtype=bool)
         else:

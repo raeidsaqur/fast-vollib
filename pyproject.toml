@@ -247,6 +247,10 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.4",
     "mypy>=1.10",
+    # Lets mypy resolve the shape aliases in fast_vollib._typing. Without it
+    # `Float[...]` is `Any` and `Union[Float1D, None]` is rejected as invalid.
+    # The library still never imports it at runtime (tests/test_typing.py).
+    "jaxtyping>=0.2",
     "pre-commit>=3.7.0",
     # Pinned below 1.1: py_vollib_vectorized jits against this package with
     # numba, and 1.1.x restructured it (adding `piecewise-rational`) so that

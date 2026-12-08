@@ -13,6 +13,14 @@ separate changelog entries.
 
 ## [Unreleased]
 
+### Changed
+
+- **Type checking.** `mypy` now reports no errors, and CI fails on any error.
+  The diagnostic baseline (`scripts/mypy_baseline.txt`) and its checker are removed.
+  `jaxtyping` joins the `dev` group so mypy can resolve the shape aliases.
+  `ArbitrageReport.by_condition` is now annotated `dict[str, Any]`,
+  which matches the `_truncated` and `_max_violations` entries it already held.
+
 ---
 
 ## [0.2.5] — 2026-11-20

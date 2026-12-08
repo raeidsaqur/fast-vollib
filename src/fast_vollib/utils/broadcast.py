@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,8 @@ def to_numpy(value: object, dtype: np.dtype | type | None = None) -> np.ndarray:
             # np.asarray() because Tensor.__array__() calls .numpy() which is
             # illegal in those cases.  .detach().cpu() brings the data to host
             # without gradients before the conversion.
-            array = value.detach().cpu().numpy()  # type: ignore[union-attr]
+            tensor = cast(Any, value)  # a torch.Tensor; torch is optional here
+            array = tensor.detach().cpu().numpy()
         else:
             array = np.asarray(value)
     if dtype is not None:

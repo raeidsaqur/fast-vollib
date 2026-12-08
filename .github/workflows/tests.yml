@@ -58,13 +58,10 @@ jobs:
       - name: Format check (ruff)
         run: uv run ruff format --check .
 
-      # ``mypy src/fast_vollib`` is not clean yet, and making it clean is
-      # separate work. What is enforced is that it does not get worse: the
-      # checker compares diagnostic identities against a checked-in baseline
-      # and fails only on new ones, so a new error cannot hide behind a
-      # removed one.
-      - name: Type-check (mypy, no new diagnostics)
-        run: uv run python scripts/check_mypy_baseline.py
+      # Strict gate: any mypy error fails the job. Targets and settings live
+      # in ``[tool.mypy]`` in pyproject.toml.
+      - name: Type-check (mypy)
+        run: uv run mypy
 
       - name: Run tests
         run: uv run pytest tests/ -v --tb=short

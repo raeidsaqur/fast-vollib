@@ -37,8 +37,8 @@ FV_REQUIRE_BACKENDS=torch,jax uv run pytest tests/ -q
 uv run ruff check . --fix
 uv run ruff format .
 
-# Type-check against the repository's accepted diagnostic baseline
-uv run python scripts/check_mypy_baseline.py
+# Type-check (must be clean; CI fails on any error)
+uv run mypy
 ```
 
 ---
