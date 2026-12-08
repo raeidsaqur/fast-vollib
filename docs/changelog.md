@@ -21,6 +21,15 @@ separate changelog entries.
   `ArbitrageReport.by_condition` is now annotated `dict[str, Any]`,
   which matches the `_truncated` and `_max_violations` entries it already held.
 
+### Fixed
+
+- **Jäckel with Numba installed.** The Numba fast path priced every row by the erfcx
+  difference, which cancels deep out of the money at small total volatility. There
+  results were off by up to 5e-13 relative, and the size of the error depended on the
+  platform's libm. Under glibc 2.43 (Ubuntu 26.04) grid row `grid:c:849`
+  (F = 100, K = 100·e^0.1, T = 1, σ = 0.00282) exceeded the 1e-12 tolerance, which failed
+  the nightly sweep. Those rows are now solved by the NumPy loop, which reduces the platform-dependent loss of precision. Results without Numba are unchanged.
+
 ---
 
 ## [0.2.5] — 2026-11-20
