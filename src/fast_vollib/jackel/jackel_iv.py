@@ -772,6 +772,20 @@ def _normalised_intrinsic_call(x: np.ndarray) -> np.ndarray:
     return np.abs(np.maximum(np.where(near_zero, taylor, exact), 0.0))
 
 
+def _black_regions(x_neg: np.ndarray, s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Jäckel's evaluation regions for b(x, s), x ≤ 0: asymptotic, small-t and Φ-difference.
+
+    A row in none of them is evaluated by the erfcx difference (region 4). Outside region 4 that
+    difference cancels, so those rows need the dedicated expansions.
+    """
+    in_r1 = (x_neg < s * _ASYM_THRESH) & (
+        0.5 * s * s + x_neg < s * (_SMALL_T_THRESH + _ASYM_THRESH)
+    )
+    in_r2 = ~in_r1 & (0.5 * s < _SMALL_T_THRESH)
+    in_r3 = ~in_r1 & ~in_r2 & (x_neg + 0.5 * s * s > s * 0.85)
+    return in_r1, in_r2, in_r3
+
+
 def normalised_black_call(x: np.ndarray, s: np.ndarray) -> np.ndarray:
     """Normalised Black call b(x, s) = exp(x/2)·Φ(x/s+s/2) − exp(−x/2)·Φ(x/s−s/2).
 
@@ -790,12 +804,7 @@ def normalised_black_call(x: np.ndarray, s: np.ndarray) -> np.ndarray:
     h = x_neg / s_safe
     t = 0.5 * s
 
-    # Region masks
-    in_r1 = (x_neg < s * _ASYM_THRESH) & (
-        0.5 * s * s + x_neg < s * (_SMALL_T_THRESH + _ASYM_THRESH)
-    )
-    in_r2 = ~in_r1 & (0.5 * s < _SMALL_T_THRESH)
-    in_r3 = ~in_r1 & ~in_r2 & (x_neg + 0.5 * s * s > s * 0.85)
+    in_r1, in_r2, in_r3 = _black_regions(x_neg, s)
     # in_r4: everything else (erfcx — most common in the typical trading range)
 
     # Masked evaluation: compute each branch only where needed.
@@ -1490,6 +1499,76 @@ def _householder_factor(newton: np.ndarray, halley: np.ndarray, hh3: np.ndarray)
     return (1.0 + 0.5 * halley * newton) / (1.0 + newton * (halley + hh3 * newton / 6.0))
 
 
+def _householder_numpy(
+    s: np.ndarray,
+    beta: np.ndarray,
+    x: np.ndarray,
+    use_lower: np.ndarray,
+    use_upper: np.ndarray,
+    b_max: np.ndarray,
+    n_iters: int,
+) -> np.ndarray:
+    """Householder(3) × n_iters with the 3-branch objective, on the 4-region b(x, s)."""
+    for _ in range(n_iters):
+        s_safe = np.where(s > 0.0, s, np.finfo(float).tiny)
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            b, bp = _normalised_black_and_vega(x, s_safe)
+
+        bp_safe = np.where(bp > 0.0, bp, np.finfo(float).tiny)
+        b_safe = np.where(b > 0.0, b, np.finfo(float).tiny)
+
+        x_over_s = x / s_safe
+        xs2 = x_over_s / s_safe  # x/s²
+        b_halley = x_over_s * x_over_s / s_safe - s_safe / 4.0  # (x/s)²/s = x²/s³ − s/4
+        b_hh3 = b_halley * b_halley - 3.0 * xs2 * xs2 - 0.25  # halley² − 3(x/s²)² − 1/4
+
+        # Middle branch: g = b − β
+        newton_m = (beta - b) / bp_safe
+        halley_m = b_halley
+        hh3_m = b_hh3
+
+        # Lower branch: g = 1/ln(b) − 1/ln(β)
+        ln_b = np.log(b_safe)
+        ln_beta = np.log(np.where(beta > 0.0, beta, np.finfo(float).tiny))
+        bpob = bp / b_safe
+        ln_b_safe = np.where(np.abs(ln_b) > 0.0, ln_b, np.finfo(float).tiny)
+        newton_lo = (ln_beta - ln_b) * ln_b / ln_beta / bpob
+        halley_lo = b_halley - bpob * (1.0 + 2.0 / ln_b_safe)
+        hh3_lo = (
+            b_hh3
+            + 2.0 * bpob * bpob * (1.0 + 3.0 / ln_b_safe * (1.0 + 1.0 / ln_b_safe))
+            - 3.0 * b_halley * bpob * (1.0 + 2.0 / ln_b_safe)
+        )
+
+        # Upper branch: g = ln((b_max − β) / (b_max − b))
+        b_max_b = b_max - b
+        b_max_b_safe = np.where(b_max_b > 0.0, b_max_b, np.finfo(float).tiny)
+        b_max_beta = b_max - beta
+        b_max_beta_safe = np.where(b_max_beta > 0.0, b_max_beta, np.finfo(float).tiny)
+        g = np.log(b_max_beta_safe / b_max_b_safe)
+        gp = bp / b_max_b_safe
+        newton_hi = -g / gp
+        halley_hi = b_halley + gp
+        hh3_hi = b_hh3 + gp * (2.0 * gp + 3.0 * b_halley)
+
+        # Dispatch
+        newton = np.where(use_lower, newton_lo, np.where(use_upper, newton_hi, newton_m))
+        halley = np.where(use_lower, halley_lo, np.where(use_upper, halley_hi, halley_m))
+        hh3 = np.where(use_lower, hh3_lo, np.where(use_upper, hh3_hi, hh3_m))
+
+        ds = newton * _householder_factor(newton, halley, hh3)
+        ds = np.maximum(-0.5 * s_safe, ds)
+        s = s_safe + ds
+    return s
+
+
+def _outside_erfcx_region(x: np.ndarray, s: np.ndarray) -> np.ndarray:
+    """Rows whose b(x, s) the erfcx difference cannot evaluate to full precision."""
+    s_pos = np.where(s > 0.0, s, np.finfo(float).tiny)
+    in_r1, in_r2, in_r3 = _black_regions(-np.abs(x), s_pos)
+    return in_r1 | in_r2 | in_r3
+
+
 def jackel_iv_normalized(beta: np.ndarray, x: np.ndarray, n_iters: int = 2) -> np.ndarray:
     """Solve normalised IV: find σ such that normalised_black_call(x, σ) = β.
 
@@ -1601,8 +1680,13 @@ def jackel_iv_normalized(beta: np.ndarray, x: np.ndarray, n_iters: int = 2) -> n
     # use_middle: all others
 
     if _NUMBA_AVAILABLE and _householder_kernel_nb is not None:
-        # Fast path: numba-JIT parallel loop fusing erfcx + exp + branch dispatch
-        s = _householder_kernel_nb(
+        # Fast path: numba-JIT parallel loop fusing erfcx + exp + branch dispatch.
+        # The kernel evaluates b(x, s) by the erfcx difference everywhere, which is accurate only
+        # in Jäckel's region 4. Elsewhere (deep out of the money, small total volatility) it
+        # cancels, and the residual error then depends on the platform's libm: grid:c:849 was
+        # off by 1e-13 relative under glibc 2.39 and by 1.04e-12 under glibc 2.43. Rows that
+        # start or end outside region 4 are solved again by the NumPy loop, from the same guess.
+        s_nb = _householder_kernel_nb(
             s.copy(),
             beta,
             x,
@@ -1611,57 +1695,15 @@ def jackel_iv_normalized(beta: np.ndarray, x: np.ndarray, n_iters: int = 2) -> n
             b_max,
             n_iters,
         )
-    else:
-        for _ in range(n_iters):
-            s_safe = np.where(s > 0.0, s, np.finfo(float).tiny)
-            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-                b, bp = _normalised_black_and_vega(x, s_safe)
-
-            bp_safe = np.where(bp > 0.0, bp, np.finfo(float).tiny)
-            b_safe = np.where(b > 0.0, b, np.finfo(float).tiny)
-
-            x_over_s = x / s_safe
-            xs2 = x_over_s / s_safe  # x/s²
-            b_halley = x_over_s * x_over_s / s_safe - s_safe / 4.0  # (x/s)²/s = x²/s³ − s/4
-            b_hh3 = b_halley * b_halley - 3.0 * xs2 * xs2 - 0.25  # halley² − 3(x/s²)² − 1/4
-
-            # Middle branch: g = b − β
-            newton_m = (beta - b) / bp_safe
-            halley_m = b_halley
-            hh3_m = b_hh3
-
-            # Lower branch: g = 1/ln(b) − 1/ln(β)
-            ln_b = np.log(b_safe)
-            ln_beta = np.log(np.where(beta > 0.0, beta, np.finfo(float).tiny))
-            bpob = bp / b_safe
-            ln_b_safe = np.where(np.abs(ln_b) > 0.0, ln_b, np.finfo(float).tiny)
-            newton_lo = (ln_beta - ln_b) * ln_b / ln_beta / bpob
-            halley_lo = b_halley - bpob * (1.0 + 2.0 / ln_b_safe)
-            hh3_lo = (
-                b_hh3
-                + 2.0 * bpob * bpob * (1.0 + 3.0 / ln_b_safe * (1.0 + 1.0 / ln_b_safe))
-                - 3.0 * b_halley * bpob * (1.0 + 2.0 / ln_b_safe)
+        precise = finite & (_outside_erfcx_region(x, s) | _outside_erfcx_region(x, s_nb))
+        if np.any(precise):
+            m = precise
+            s_nb[m] = _householder_numpy(
+                s[m], beta[m], x[m], use_lower[m], use_upper[m], b_max[m], n_iters
             )
-
-            # Upper branch: g = ln((b_max − β) / (b_max − b))
-            b_max_b = b_max - b
-            b_max_b_safe = np.where(b_max_b > 0.0, b_max_b, np.finfo(float).tiny)
-            b_max_beta = b_max - beta
-            b_max_beta_safe = np.where(b_max_beta > 0.0, b_max_beta, np.finfo(float).tiny)
-            g = np.log(b_max_beta_safe / b_max_b_safe)
-            gp = bp / b_max_b_safe
-            newton_hi = -g / gp
-            halley_hi = b_halley + gp
-            hh3_hi = b_hh3 + gp * (2.0 * gp + 3.0 * b_halley)
-
-            # Dispatch
-            newton = np.where(use_lower, newton_lo, np.where(use_upper, newton_hi, newton_m))
-            halley = np.where(use_lower, halley_lo, np.where(use_upper, halley_hi, halley_m))
-            hh3 = np.where(use_lower, hh3_lo, np.where(use_upper, hh3_hi, hh3_m))
-
-            ds = newton * _householder_factor(newton, halley, hh3)
-            ds = np.maximum(-0.5 * s_safe, ds)
-            s = s_safe + ds
+        s = s_nb
+    else:
+        s = _householder_numpy(s, beta, x, use_lower, use_upper, b_max, n_iters)
 
     out = np.where(finite, np.maximum(s, 0.0), 0.0)
     return out
