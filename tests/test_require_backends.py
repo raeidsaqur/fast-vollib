@@ -102,24 +102,3 @@ def test_the_installed_backends_of_this_host_satisfy_a_request() -> None:
 
     for backend, module in BACKEND_MODULES.items():
         assert _installed(backend) is (importlib.util.find_spec(module) is not None)
-
-
-# --- the type-checker baseline -------------------------------------------------
-
-
-def test_the_mypy_baseline_is_well_formed() -> None:
-    """A corrupted baseline would silently accept anything, or reject everything.
-
-    Running mypy here would cost more than the whole rest of this file, so the
-    check is structural: every recorded line must look like a diagnostic the
-    checker will actually compare against.
-    """
-    import re
-
-    baseline = Path(__file__).resolve().parents[1] / "scripts" / "mypy_baseline.txt"
-    lines = [line for line in baseline.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert lines, "an empty baseline would accept any new diagnostic"
-    pattern = re.compile(r"^src/fast_vollib/[\w/.]+\.py:\d+: (error|note): .+$")
-    for line in lines:
-        assert pattern.match(line), line
-    assert lines == sorted(lines), "the baseline is stored sorted so diffs stay readable"

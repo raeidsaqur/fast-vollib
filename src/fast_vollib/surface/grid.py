@@ -74,7 +74,7 @@ class IVSurface:
     t_index: int | None = None  # optional calendar-time step (animation axis)
     shared_k: bool = True  # whether k is a single shared moneyness axis
 
-    _ns: ArrayNS = field(default=None, repr=False, compare=False)
+    _ns: ArrayNS = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
         self.k = _as_array(self.k)

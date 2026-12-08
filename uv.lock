@@ -1181,6 +1181,8 @@ bench = [
     { name = "pytest-benchmark" },
 ]
 dev = [
+    { name = "jaxtyping", version = "0.3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "jaxtyping", version = "0.3.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "jsonschema" },
     { name = "mypy" },
     { name = "pre-commit" },
@@ -1235,6 +1237,7 @@ provides-extras = ["cuda", "jax", "notebooks", "numba", "torch", "typecheck", "v
 [package.metadata.requires-dev]
 bench = [{ name = "pytest-benchmark", specifier = ">=4.0" }]
 dev = [
+    { name = "jaxtyping", specifier = ">=0.2" },
     { name = "jsonschema", specifier = ">=4.0" },
     { name = "mypy", specifier = ">=1.10" },
     { name = "pre-commit", specifier = ">=3.7.0" },

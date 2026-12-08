@@ -76,7 +76,9 @@ class ArbitrageReport:
     metrics: dict[str, float]
     sas: float
     violations: list[ArbitrageViolation] = field(default_factory=list)
-    by_condition: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Per-condition stat dicts, plus the scalar ``_truncated`` / ``_max_violations``
+    # bookkeeping keys added by ``arbitrage_report``.
+    by_condition: dict[str, Any] = field(default_factory=dict)
     native: dict[str, float] = field(default_factory=dict)
     interpolation_induced: dict[str, float] = field(default_factory=dict)
     trust_mask: Any = None
