@@ -155,7 +155,7 @@ def test_unknown_schema_version_is_rejected(version: Any) -> None:
         instrument_from_dict(option_record(schema_version=version))
 
 
-@pytest.mark.parametrize("type_id", ["american_option", "cliquet_option", "", 7, None], ids=str)
+@pytest.mark.parametrize("type_id", ["bermudan_option", "cliquet_option", "", 7, None], ids=str)
 def test_unknown_instrument_type_is_rejected(type_id: Any) -> None:
     with pytest.raises(SerializationError) as excinfo:
         instrument_from_dict(option_record(instrument_type=type_id))

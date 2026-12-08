@@ -76,7 +76,7 @@ from .errors import (
     UnsupportedSolverError,
 )
 from .fixed_income import FixedIncomeSecurity
-from .options import EuropeanOption
+from .options import AmericanOption, EuropeanOption
 from .registry import instrument_types
 
 if TYPE_CHECKING:
@@ -127,7 +127,51 @@ def _resolve_solver(solver: IVSolver | IVSolverLiteral) -> IVSolver:
     return _iv_dispatch.resolve_solver(solver, default=IVSolver.JACKEL.value)
 
 
+def _is_american(instrument_or_batch: object) -> bool:
+    from .american_batch import AmericanOptionBatch
+
+    return isinstance(instrument_or_batch, (AmericanOption, AmericanOptionBatch))
+
+
+def _american_terms(instrument_or_batch: object) -> _Terms:
+    item: Any = instrument_or_batch
+    return _Terms(item.flag, item.strike, item.maturity, item.notional)
+
+
+def _require_method(instrument_or_batch: object, method: Any) -> str:
+    """American contracts need a named engine; European ones refuse one."""
+    if _is_american(instrument_or_batch):
+        if method is None:
+            raise UnsupportedModelError(
+                f"{type(instrument_or_batch).__name__} needs an explicit early-exercise "
+                f"engine: pass method='lattice' (binomial, reference) or method='baw' "
+                f"(Barone-Adesi-Whaley approximation). No engine is chosen for you."
+            )
+        value = getattr(method, "value", method)
+        if value not in capabilities(AmericanOption).exercise_methods:
+            raise UnsupportedModelError(
+                f"Unknown early-exercise method {method!r}; expected 'lattice' or 'baw'."
+            )
+        return str(value)
+    if method is not None:
+        raise UnsupportedModelError(
+            f"method={method!r} selects an early-exercise engine, but "
+            f"{type(instrument_or_batch).__name__} is not an American contract."
+        )
+    return ""
+
+
+def _american_market(market: VanillaMarketInputs, model: PricingModel, operation: str) -> Any:
+    return (
+        market.require("dividend_yield", operation=f"{operation} under black_scholes_merton")
+        if model is PricingModel.BLACK_SCHOLES_MERTON
+        else None
+    )
+
+
 def _terms_of(instrument_or_batch: object) -> _Terms:
+    if _is_american(instrument_or_batch):
+        return _american_terms(instrument_or_batch)
     if isinstance(instrument_or_batch, EuropeanOption):
         option = instrument_or_batch
         return _Terms(option.flag, option.strike, option.maturity, option.notional)
@@ -168,6 +212,8 @@ def _capability_type(instrument_or_batch: object) -> type[Instrument]:
     """
     if isinstance(instrument_or_batch, EuropeanOptionBatch):
         return EuropeanOption
+    if _is_american(instrument_or_batch):
+        return AmericanOption
     if isinstance(instrument_or_batch, Instrument):
         return type(instrument_or_batch)
     raise UnsupportedInstrumentError(_no_adapter_message(instrument_or_batch))
@@ -220,6 +266,9 @@ def price_instrument(
     backend: BackendLiteral = "auto",
     return_native: bool = False,
     return_as: ReturnAsLiteral = "numpy",
+    method: str | None = None,
+    steps: int | None = None,
+    tree: str = "lr",
 ) -> Any:
     """Price a contract or a batch against market inputs under an explicit model.
 
@@ -240,6 +289,11 @@ def price_instrument(
     return_as : {"numpy", "dataframe", "series", "dict", "json"}, default "numpy"
         Defaults to ``"numpy"`` rather than the functional API's
         ``"dataframe"``, because an adapter's caller usually wants values.
+    method : {"lattice", "baw"}, optional
+        Required for :class:`AmericanOption` / :class:`AmericanOptionBatch`,
+        refused for European contracts.  See :mod:`fast_vollib.american`.
+    steps, tree : optional
+        Lattice step count (default 201) and tree (``"lr"`` or ``"crr"``).
 
     Returns
     -------
@@ -268,8 +322,37 @@ def price_instrument(
     [7.965567, 7.965567]
     """
     resolved = _resolve_model(model)
+    exercise_method = _require_method(instrument_or_batch, method)
     terms = _terms_of(instrument_or_batch)
     _check_model_capability(instrument_or_batch, resolved, operation="price")
+
+    if exercise_method:
+        from ..american import DEFAULT_STEPS, american_price
+
+        values = np.asarray(
+            american_price(
+                terms.flag,
+                market.require("underlying", operation="price"),
+                terms.strike,
+                terms.maturity,
+                market.require("rate", operation="price"),
+                market.require("volatility", operation="price"),
+                _american_market(market, resolved, "price"),
+                model=resolved.value,
+                method=exercise_method,
+                steps=DEFAULT_STEPS if steps is None else steps,
+                tree=tree,
+                backend=backend,
+            ),
+            dtype=np.float64,
+        ).reshape(-1)
+        return _finalize(
+            _scale(values, terms.notional),
+            name="Price",
+            return_as=return_as,
+            backend_name="numpy",
+            return_native=False,
+        )
 
     underlying = market.require("underlying", operation="price")
     rate = market.require("rate", operation="price")
@@ -335,6 +418,9 @@ def greeks_instrument(
     backend: BackendLiteral = "auto",
     return_native: bool = False,
     return_as: ReturnAsLiteral = "numpy",
+    method: str | None = None,
+    steps: int | None = None,
+    tree: str = "lr",
 ) -> Any:
     """Delta, gamma, theta, rho, and vega, in one kernel pass.
 
@@ -364,8 +450,32 @@ def greeks_instrument(
     0.539828
     """
     resolved = _resolve_model(model)
+    exercise_method = _require_method(instrument_or_batch, method)
     terms = _terms_of(instrument_or_batch)
     _check_model_capability(instrument_or_batch, resolved, operation="greeks")
+
+    if exercise_method:
+        from ..american import DEFAULT_STEPS, american_greeks
+
+        raw = american_greeks(
+            terms.flag,
+            market.require("underlying", operation="compute Greeks"),
+            terms.strike,
+            terms.maturity,
+            market.require("rate", operation="compute Greeks"),
+            market.require("volatility", operation="compute Greeks"),
+            _american_market(market, resolved, "compute Greeks"),
+            model=resolved.value,
+            method=exercise_method,
+            steps=DEFAULT_STEPS if steps is None else steps,
+            tree=tree,
+            backend=backend,
+        )
+        american = {
+            name: _scale(np.asarray(value, dtype=np.float64).reshape(-1), terms.notional)
+            for name, value in raw.items()
+        }
+        return format_greeks_output(american, return_as)
 
     underlying = market.require("underlying", operation="compute Greeks")
     rate = market.require("rate", operation="compute Greeks")
@@ -438,6 +548,9 @@ def implied_volatility_instrument(
     return_native: bool = False,
     return_as: ReturnAsLiteral = "numpy",
     on_error: OnErrorLiteral = "warn",
+    method: str | None = None,
+    steps: int | None = None,
+    tree: str = "lr",
 ) -> Any:
     """Invert observed prices to implied volatility.
 
@@ -513,6 +626,44 @@ def implied_volatility_instrument(
     0.25
     """
     resolved = _resolve_model(model)
+    exercise_method = _require_method(instrument_or_batch, method)
+    if exercise_method:
+        # The early-exercise engine inverts its own price; no European solver is
+        # involved, so ``solver`` is not consulted.
+        from ..american import DEFAULT_STEPS, american_implied_volatility
+
+        if return_native:
+            raise UnsupportedSolverError(
+                "American implied volatility has no native or differentiable route."
+            )
+        terms = _american_terms(instrument_or_batch)
+        observed = np.asarray(
+            market.require("price", operation="invert implied volatility"), dtype=np.float64
+        )
+        if not _notional_is_unit(terms.notional):
+            observed = observed / np.asarray(terms.notional, dtype=np.float64)
+        values = american_implied_volatility(
+            observed,
+            terms.flag,
+            market.require("underlying", operation="invert implied volatility"),
+            terms.strike,
+            terms.maturity,
+            market.require("rate", operation="invert implied volatility"),
+            _american_market(market, resolved, "invert implied volatility"),
+            model=resolved.value,
+            method=exercise_method,
+            steps=DEFAULT_STEPS if steps is None else steps,
+            tree=tree,
+            backend=backend,
+            on_error=on_error,
+        )
+        return _finalize(
+            np.asarray(values, dtype=np.float64).reshape(-1),
+            name="IV",
+            return_as=return_as,
+            backend_name="numpy",
+            return_native=False,
+        )
     resolved_solver = _resolve_solver(solver)
     terms = _terms_of(instrument_or_batch)
 

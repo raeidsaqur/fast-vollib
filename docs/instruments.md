@@ -146,6 +146,7 @@ registry does not have.
 | `Forward` | `forward` | yes | terminal | — | — | — | yes | no | no |
 | `Future` | `future` | yes | terminal | — | — | — | no | no | no |
 | `EuropeanOption` | `european_option` | yes | terminal | black, bs, bsm | black, bs, bsm | black: halley, jackel; bs: halley, jackel; bsm: halley, jackel | yes | no | no |
+| `AmericanOption` | `american_option` | yes | terminal | black, bs, bsm | black, bs, bsm | — | no | no | no |
 | `BinaryOption` | `binary_option` | yes | terminal | — | — | — | yes | no | no |
 | `AsianOption` | `asian_option` | yes | path | — | — | — | yes | no | no |
 | `BarrierOption` | `barrier_option` | yes | path | — | — | — | yes | no | no |

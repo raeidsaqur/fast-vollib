@@ -17,6 +17,9 @@
       "$ref": "#/$defs/european_option"
     },
     {
+      "$ref": "#/$defs/american_option"
+    },
+    {
       "$ref": "#/$defs/binary_option"
     },
     {
@@ -39,6 +42,77 @@
     }
   ],
   "$defs": {
+    "american_option": {
+      "type": "object",
+      "title": "AmericanOption",
+      "description": "Option on a single underlier, exercisable at any time up to maturity. Its payoff is the exercise value at the state supplied.",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "Version of the instrument record format."
+        },
+        "instrument_type": {
+          "type": "string",
+          "const": "american_option",
+          "description": "Discriminator naming the instrument type."
+        },
+        "instrument_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Caller-chosen identity for the record. No valuation meaning."
+        },
+        "underlier": {
+          "$ref": "#/$defs/instrument_ref",
+          "description": "Reference to the underlier this contract is written on."
+        },
+        "option_type": {
+          "type": "string",
+          "enum": [
+            "call",
+            "put"
+          ],
+          "description": "Call or put. The short 'c'/'p' flags are not wire format."
+        },
+        "strike": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "description": "Strike price; strictly positive."
+        },
+        "maturity": {
+          "type": "number",
+          "minimum": 0.0,
+          "description": "Time to maturity as a year fraction from valuation. Never a date."
+        },
+        "settlement": {
+          "type": "string",
+          "enum": [
+            "cash",
+            "physical"
+          ],
+          "description": "How the contract settles at maturity."
+        },
+        "notional": {
+          "type": "number",
+          "not": {
+            "const": 0
+          },
+          "description": "Contract multiplier. Non-zero and finite; negative denotes a short position."
+        }
+      },
+      "required": [
+        "schema_version",
+        "instrument_type",
+        "underlier",
+        "option_type",
+        "strike",
+        "maturity"
+      ]
+    },
     "asian_option": {
       "type": "object",
       "title": "AsianOption",

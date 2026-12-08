@@ -71,6 +71,7 @@ class InstrumentKind(str, Enum):
     FORWARD = "forward"
     FUTURE = "future"
     EUROPEAN_OPTION = "european_option"
+    AMERICAN_OPTION = "american_option"
     BINARY_OPTION = "binary_option"
     ASIAN_OPTION = "asian_option"
     BARRIER_OPTION = "barrier_option"
@@ -156,12 +157,12 @@ class OptionType(str, Enum):
 class ExerciseStyle(str, Enum):
     """When the holder may exercise.
 
-    Only ``EUROPEAN`` is defined because it is the only exercise style
-    represented by the instruments package. American and Bermudan exercise
-    styles are not supported.
+    ``EUROPEAN`` options exercise only at maturity; ``AMERICAN`` options at
+    any time up to maturity.  Bermudan exercise is not represented.
     """
 
     EUROPEAN = "european"
+    AMERICAN = "american"
 
 
 class SettlementType(str, Enum):

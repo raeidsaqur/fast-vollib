@@ -61,7 +61,7 @@ from .exotics import (
 )
 from .fixed_income import FixedIncomeSecurity
 from .forwards import Forward, Future
-from .options import EuropeanOption
+from .options import AmericanOption, EuropeanOption
 from .registry import instrument_types
 
 __all__ = ["payoff", "payoff_requirement"]
@@ -221,6 +221,8 @@ _PAYOFFS: dict[type[Instrument], Callable[[Any, Any], Any]] = {
     Forward: _forward_payoff,
     Future: _future_payoff,
     EuropeanOption: _european_option_payoff,
+    # The exercise value; identical in form, and at maturity in value.
+    AmericanOption: _european_option_payoff,
     BinaryOption: _binary_option_payoff,
 }
 
