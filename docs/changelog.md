@@ -13,6 +13,24 @@ separate changelog entries.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Jäckel near the upper price bound.** v0.2.5 Jäckel refused quotes within a few ULPs of
+  the upper bound, because the solver's normalised price leaves too few digits of
+  `b_max − beta` there and the root it returns fails the repricing check.
+  The row policy now solves such rows again on the distance to the upper bound,
+  `u(s) = F·N(−d1) + K·N(d2)`, which the classification holds in double-double precision.
+  It uses a safeguarded Newton iteration on `ln u` with `log_ndtr`.
+  The result must pass the same repricing check as every other row; otherwise the row is still
+  refused with the signal. Rows that v0.2.5 already accepted keep bit-identical values.
+  This applies to the NumPy, PyTorch and JAX routes and to both autograd wrappers.
+
+    On the x86-64 development set (1,962 strict rows in the Jäckel domain), NumPy Jäckel now
+    returns finite values on 1,927 rows (v0.2.4: 1,810; v0.2.5: 1,669). All 1,927 are within
+    the tolerance. The 177 rows that v0.2.4 solved within tolerance and v0.2.5 refused are all
+    solved again. The remaining 35 refusals are near-at-the-money quotes just above the lower
+    bound with a normalised price near 1e−17; they are not near the upper bound.
+
 ---
 
 ## [0.2.5] — 2026-11-20
