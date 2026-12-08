@@ -118,6 +118,14 @@ def load_heldout() -> pd.DataFrame:
     return _frame(df)
 
 
+def load_upper_bound_recovery() -> pd.DataFrame:
+    """Development-set quotes one ULP below the upper bound that v0.2.5 Jäckel refused."""
+    with gzip.open(FIXTURES / "upper_bound_recovery.csv.gz", "rt") as fh:
+        df = pd.read_csv(fh, dtype=str, keep_default_na=False)
+    df["key"] = "devset:" + df["id"]
+    return _frame(df)
+
+
 def load_fixtures() -> pd.DataFrame:
     records = json.loads((FIXTURES / "fixtures.json").read_text(encoding="utf-8"))["fixtures"]
     rows = []

@@ -132,7 +132,7 @@ def load(name: str) -> pd.DataFrame:
         df = _inputs_from_hex(df)
         df["key"] = "fixtures:" + df["id"]
         return _finish(df, name)
-    if name in ("devset", "confirm", "confirm2"):
+    if name in ("devset", "confirm", "confirm2", "confirm3"):
         inp = pd.read_csv(os.path.join(ART, f"{name}_input.csv"), dtype=str, keep_default_na=False)
         ref = pd.read_csv(
             os.path.join(ART, f"{name}_reference.csv"), dtype=str, keep_default_na=False
