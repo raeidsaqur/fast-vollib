@@ -13,9 +13,9 @@ authors:
     email: raeid.saqur@maths.ox.ac.uk
     orcid: "https://orcid.org/0000-0002-6330-5480"
     affiliation: "Mathematical Institute, University of Oxford"
-version: 0.2.5
+version: 0.2.51
 doi: "10.5281/zenodo.22150801"
-date-released: 2026-11-20
+date-released: 2026-12-10
 license: Apache-2.0
 repository-code: "https://github.com/raeidsaqur/fast-vollib"
 identifiers:
