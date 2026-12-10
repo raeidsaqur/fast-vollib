@@ -53,6 +53,8 @@ import numpy as np
 from .errors import SurfaceValidationError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from torch import Tensor
+
     from .market import SurfaceMarket
     from .observations import SurfaceObservations
     from .points import SurfacePoints
@@ -61,6 +63,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "ConditionalSurfaceEstimator",
     "DefiniteIVSurface",
+    "TensorIVSurface",
     "ForecastHorizon",
     "GenerativeSurfaceModel",
     "RNGInput",
@@ -165,6 +168,15 @@ class DefiniteIVSurface(Protocol):
         market: "SurfaceMarket | None" = None,
     ) -> "SurfacePrediction":
         """Implied volatility at ``points``, one value per row, in row order."""
+        ...  # pragma: no cover - protocol declaration
+
+
+@runtime_checkable
+class TensorIVSurface(DefiniteIVSurface, Protocol):
+    """A definite IV surface that also accepts queries on its Torch device."""
+
+    def evaluate_tensor(self, query: Tensor) -> Tensor:
+        """Return FP32 annualized IVs for (k,T) rows on device, with NaN for declined rows."""
         ...  # pragma: no cover - protocol declaration
 
 

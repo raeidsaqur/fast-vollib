@@ -247,7 +247,7 @@ class _Provider:
     """One built-in algorithm: its specification and how to construct it."""
 
     spec: SurfaceAlgorithmSpec
-    factory: Callable[..., Any]
+    factory: Callable[..., Any] | None = None
 
 
 def _module_installed(name: str) -> bool:
@@ -273,7 +273,49 @@ def _providers() -> tuple[_Provider, ...]:
     """
     from .fitting import builtin_providers
 
-    return tuple(builtin_providers())
+    learned = (
+        (
+            "hyperiv",
+            "HyperIV",
+            "A hypernetwork conditions a compact IV decoder on observed quotes.",
+            "https://proceedings.mlr.press/v267/yang25d.html",
+        ),
+        (
+            "opds-gno",
+            "Operator Deep Smoothing",
+            "A graph neural operator smooths irregular IV observations.",
+            "https://arxiv.org/abs/2406.11520",
+        ),
+        (
+            "iv-fno",
+            "Fourier neural IV smoother",
+            "A Fourier neural operator conditions a rectangular IV lattice.",
+            "https://arxiv.org/abs/2010.08895",
+        ),
+    )
+    return (
+        *builtin_providers(),
+        *(
+            _Provider(
+                SurfaceAlgorithmSpec(
+                    public_id=name,
+                    display_name=label,
+                    family="conditional",
+                    output="definite",
+                    summary=summary,
+                    implementation_version="1",
+                    requires_training=True,
+                    requires_checkpoint=True,
+                    optional_dependencies=("torch",),
+                    support=BackendSupport(
+                        backends=("torch",), dtypes=("float32",), devices=("cpu", "cuda")
+                    ),
+                    references=(ref,),
+                )
+            )
+            for name, label, summary, ref in learned
+        ),
+    )
 
 
 def _availability(provider: _Provider) -> AlgorithmAvailability:
@@ -371,7 +413,7 @@ def build_algorithm(public_id: str, config: Mapping[str, Any] | None = None) -> 
         )
     validated = validate_configuration(entry.spec, config or {})
     for provider in _providers():
-        if provider.spec.public_id == public_id:
+        if provider.spec.public_id == public_id and provider.factory is not None:
             return provider.factory(**validated)
     raise AssertionError(f"provider for {public_id!r} vanished")  # pragma: no cover
 

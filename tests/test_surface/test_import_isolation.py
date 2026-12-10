@@ -104,3 +104,17 @@ def test_the_capability_document_does_not_import_the_dependency_it_reports_on() 
         "value = [_module_installed(name) for name in ('torch', 'jax')]\n"
     )
     assert probe["final"] == probe["baseline"]
+
+
+def test_neural_catalog_requires_no_optional_runtime() -> None:
+    result = _probe(
+        "from unittest.mock import patch\n"
+        "import fast_vollib.surface.neural\n"
+        "from fast_vollib.surface import list_algorithms\n"
+        "with patch('fast_vollib.surface.capabilities._module_installed', return_value=False):\n"
+        "    value = {e.spec.public_id: e.unavailable_code for e in list_algorithms(family='conditional')}\n"
+    )
+    assert result["final"] == result["baseline"]
+    assert result["value"] == dict.fromkeys(
+        ["hyperiv", "iv-fno", "opds-gno"], "optional_dependency"
+    )

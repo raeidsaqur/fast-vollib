@@ -100,6 +100,7 @@ from .protocols import (
     SurfaceCalibrator,
     SurfaceDistribution,
     SurfaceForecaster,
+    TensorIVSurface,
 )
 from .report import ArbitrageReport, ArbitrageViolation
 
@@ -114,6 +115,7 @@ __all__ = [
     "ConditionalSurfaceEstimator",
     "CoordinateConvention",
     "DefiniteIVSurface",
+    "TensorIVSurface",
     "ForecastHorizon",
     "GenerativeSurfaceModel",
     "GridIVSurface",

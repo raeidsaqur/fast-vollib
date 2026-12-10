@@ -55,6 +55,40 @@ uv run mypy
 
 ---
 
+## Contributing a surface model
+
+Choose the protocol that matches the model's lifecycle. A trained smoother
+implements `condition(context, *, rng=None)` and returns a surface with
+`evaluate(points, *, market=None)`. That return value is the integration point
+for pricing diagnostics, grid materialization and model comparison. An external
+implementation can use the public types directly. [Surface model guide](docs/surface_models.md#implementing-a-conditional-surface-estimator)
+
+For neural models, start with the [PyTorch example](examples/neural_iv_surfaces.py).
+Implement `TensorIVSurface.evaluate_tensor(query)` when a conditioned surface
+can reuse its state for on-device queries. Keep `evaluate(points)` available
+for callers that consume host predictions.
+
+The interface lets researchers compare implementations with the same observations and
+diagnostics. A developer can implement that interface on Linux x86-64, Linux
+Arm64, or macOS using the hardware and numerical backend available there.
+Operating system, CPU architecture, accelerator, precision and gradient support
+are separate capabilities. State and test each combination you support.
+
+- Preserve canonical coordinates, annualized IV units, query order, IDs and
+  validity. Exercise duplicate coordinates with distinct point IDs and a query
+  outside the supported domain. Check the conditioned surface still gives the
+  same answer after the estimator conditions on another snapshot.
+- Test a complete call through the public consumer with the same fixture used
+  for another model. Include a fixed numerical reference. Protocol membership
+  alone checks method presence.
+- Keep training, device placement, tensor precision and optional libraries in
+  the implementation. State which paths preserve gradients and where results
+  move to the host. For a built-in, declare supported combinations and
+  checkpoint requirements in the capability catalog, and test import behavior
+  with the optional backend absent.
+
+---
+
 ## Code style
 
 - Formatter: `ruff format` (Black-compatible, line length 100)
