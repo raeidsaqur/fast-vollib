@@ -23,11 +23,14 @@ from .errors import (
     SimulationValidationError,
     UnsupportedProcessError,
 )
+from .mixtures import PooledScenarios, pool_scenarios
 from .monte_carlo import MCResult, MonteCarloEngine
 from .scenario import Scenario
 from .simulate import simulate
 
 __all__ = [
+    "PooledScenarios",
+    "pool_scenarios",
     "RULES",
     "ConstantRateDiscounting",
     "DiscountingRule",

@@ -15,6 +15,10 @@ separate changelog entries.
 
 ### Added
 
+- Rough Bergomi spot and variance scenarios, Monte Carlo IV evaluation and calibration,
+  lognormal mixture dynamics, and seeded pooling with path provenance. Float64
+  PyTorch supports native CPU/CUDA simulation, terminal pricing and bounded calibration.
+
 - **American exercise.** The new `fast_vollib.american` module prices American
   options with two engines, which you always name with `method=`:
   a Leisen–Reimer or CRR binomial lattice (`"lattice"`), and the

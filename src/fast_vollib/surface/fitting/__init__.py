@@ -87,7 +87,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..capabilities import _Provider
     from ..protocols import DefiniteIVSurface, SurfaceCalibrator
 
+from .rbergomi import RoughBergomiCalibrator, RoughBergomiFit, RoughBergomiIVSurface
+
 __all__ = [
+    "RoughBergomiCalibrator",
+    "RoughBergomiFit",
+    "RoughBergomiIVSurface",
     "DEFAULT_MAX_INTERIOR_KNOTS_K",
     "DEFAULT_SMOOTHING",
     "HESTON_OBJECTIVES",

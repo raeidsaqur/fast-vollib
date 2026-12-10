@@ -52,8 +52,13 @@ from .components import (
 )
 from .gbm import GBM
 from .heston import SCHEMES, Heston
+from .local_vol import LognormalMixture
+from .rbergomi import ForwardVarianceCurve, RoughBergomi
 
 __all__ = [
+    "LognormalMixture",
+    "ForwardVarianceCurve",
+    "RoughBergomi",
     "CIR_SCHEMES",
     "SCHEMES",
     "BCC97",

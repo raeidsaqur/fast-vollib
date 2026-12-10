@@ -1067,3 +1067,9 @@ variants, timing and fee policies.
 `LognormalTerminal`, `probability_of_profit` and `TerminalProfitProbability`.
 See [the guide](horizon_pnl.md) for required model, time, forward, volatility and
 measure assumptions and the proxy/export restrictions.
+
+### Rough volatility and scenario mixtures
+
+- `fast_vollib.processes.RoughBergomi`, `ForwardVarianceCurve` and `LognormalMixture`
+- `fast_vollib.simulation.pool_scenarios` and `PooledScenarios`
+- `fast_vollib.surface.fitting.RoughBergomiIVSurface` and `RoughBergomiCalibrator`

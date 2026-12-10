@@ -642,3 +642,36 @@ Also absent: a common training contract; a term structure of Heston parameters,
 which is a different model and is not silently accepted; an exact Heston sampler;
 and gradients through any calibration — `support.gradients` is `False` for every
 calibrator here.
+
+## Rough Bergomi
+
+The surface prices European options under the rough volatility model of Bayer, Friz
+and Gatheral. [*Pricing under rough volatility*](https://doi.org/10.1080/14697688.2015.1099717)
+
+Construct `RoughBergomiIVSurface(process, seed=0, n_paths=4096, steps_per_year=120)`
+from a zero-drift normalized process and call `evaluate(points, market=market)`.
+For each maturity the model shares terminal draws across strikes, prices bounded puts
+and converts the OTM side to Black IV using the market forward and discount factor.
+Time values within three estimated standard errors of zero yield a missing IV.
+Increase both the path count and step density when assessing a wing or short tenor.
+
+`RoughBergomiCalibrator(xi0).fit_with_diagnostics(observations)` fits H, eta and
+rho on a fixed variance curve. Its weighted price objective uses common random
+numbers. The validation RMSE uses an independent seed on the same quotes.
+`ForwardVarianceCurve.from_atm_iv(times, iv)` supplies an empirical initializer.
+
+For native PyTorch quotes, pass a float64 vector of forward log-strikes and one
+maturity to `surface.torch_slice(k, maturity)`. It returns tensors of normalized
+undiscounted put prices, antithetic-pair standard errors and implied volatilities.
+Prices and IVs retain gradients for continuous model parameters at resolved
+interior quotes. Factorization is shared across all path chunks for that expiry.
+Terminal pricing avoids constructing the full spot history and output scenario.
+
+For the host-facing surface protocol, set `torch_device="cuda"` on
+`RoughBergomiIVSurface` to compute on-device and return a host surface prediction.
+On `RoughBergomiCalibrator`, the same setting runs the residual simulation on
+the GPU with SciPy's bounded optimizer on the CPU. Add `optimizer="torch"` to
+keep the residuals, finite-difference Jacobian and bounded damped Gauss–Newton
+updates on the selected device. Python controls convergence and diagnostics.
+Use `torch_device="cpu"` to run both routes on CPU. Inspect fit status,
+bound hits, independent-seed RMSE and sensitivity to grid refinement.
