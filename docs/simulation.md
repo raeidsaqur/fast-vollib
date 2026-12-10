@@ -623,3 +623,71 @@ components of one configurable lattice — `Heston`, `Bates`, `BCC97`, and every
 reduction between them; see [the process table](#processes) and
 `fast_vollib.pricing.bcc97_price` for the transform each one is checked
 against.
+
+## Rough variance and path mixtures
+
+The NumPy and PyTorch float64 samplers build a joint Gaussian covariance for the Brownian
+and Volterra drivers on the observation grid. Factorization costs grow cubically with
+the number of dates. A left-point step advances log spot. A piecewise-constant
+`ForwardVarianceCurve(end_times, levels)` inserts intervening jumps before advancing
+and extends the last level to later dates. Supply annual variance in the initial state.
+
+```python
+from fast_vollib.processes import RoughBergomi
+from fast_vollib.simulation import simulate
+
+model = RoughBergomi.risk_neutral(H=0.12, eta=1.5, rho=-0.75, xi0=0.04, rate=0.02)
+paths = simulate("INDEX", model, initial_state={"spot": 100., "variance": 0.04},
+                 time_grid=[0., 0.02, 0.05], n_paths=256, rng=42, antithetic=True)
+assert paths.states.shape == (256, 3, 2)
+```
+
+`pool_scenarios(sources, rng=42)` shuffles complete paths and returns a scenario
+and the original label and row for each draw. Use integer counts for sampling
+without replacement. Use independent batches for errors when sources contain paired paths.
+
+`LognormalMixture(volatilities=(.1, .4), weights=(.5, .5))` implements the
+Brigo–Mercurio scalar local-volatility diffusion. It draws its first transition
+from the specified lognormal mixture and advances subsequent steps with posterior
+density-weighted local variance. The continuous diffusion shares the one-time
+distributions of the mixture of GBMs. Discrete steps introduce bias. History-dependent
+payoffs distinguish whole-path pooling from this diffusion.
+
+For GPU Monte Carlo, supply a float64 Torch grid or initial tensor on the device.
+The Gaussian drivers, Cholesky factor, simulated states and sampled pool stay
+on that device. The returned source-row labels are Python metadata.
+An integer seed or a generator on the same device controls the draws.
+Replay is defined for the same backend, device and draw configuration.
+The NumPy implementation uses the hypergeometric covariance formula. The Torch
+implementation integrates the Volterra kernel product and supports differentiation
+through the factor on well-conditioned grids. Time-grid knots are fixed inputs.
+
+```python
+import torch
+from fast_vollib.processes import RoughBergomi
+from fast_vollib.simulation import simulate
+
+grid = torch.linspace(0, 0.25, 31, device="cuda", dtype=torch.float64)
+model = RoughBergomi(H=0.12, eta=1.5, rho=-0.75, xi0=0.04)
+scenario = simulate("INDEX", model, initial_state={"spot": 100., "variance": 0.04},
+                    time_grid=grid, n_paths=65536, rng=42, antithetic=True)
+assert scenario.spot.device == grid.device
+```
+
+### Research references
+
+- **Rough Bergomi.** Christian Bayer, Peter Friz and Jim Gatheral introduced the
+  rough Bergomi model in [*Pricing under rough volatility*](https://doi.org/10.1080/14697688.2015.1099717),
+  *Quantitative Finance* 16(6), 887–904 (2016, first published online in 2015).
+- **Lognormal mixture dynamics.** The density-weighted local variance in
+  `LognormalMixture` follows Damiano Brigo and Fabio Mercurio,
+  [*Lognormal-Mixture Dynamics and Calibration to Market Volatility Smiles*](https://doi.org/10.1142/S0219024902001511),
+  *International Journal of Theoretical and Applied Finance* 5(4), 427–446 (2002).
+- **Mixing learned market generators.** The comparison between whole-path pooling
+  and density mixing is motivated by Adam C. Jones and Raeid Saqur,
+  [*When Matching Marginals Hurts: Deep Hedging with Causal Transformers in Mixed Training Environments*](https://www.alphaxiv.org/abs/2611.deep-hedging-causal-transformers.pdf)
+  (2026). Their hedging experiments implement the learned Euler generators and compare
+  how a hedger responds to the two ways of combining their paths.
+- **Deep Euler models.** Carl Remlinger, Joseph Mikael and Romuald Elie introduced
+  CEGEN, EWGAN and EDGAN in [*Conditional Loss and Deep Euler Scheme for Time Series Generation*](https://doi.org/10.1609/aaai.v36i7.20782),
+  *Proceedings of the AAAI Conference on Artificial Intelligence* 36(7), 8098–8105 (2022).
