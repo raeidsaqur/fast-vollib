@@ -6,12 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Only tagged public releases are recorded here. Development snapshots published
-from `main` to TestPyPI use VCS-derived `.devN` versions and are not tracked as
+from `main` to TestPyPI use the declared release target and a Git-derived
+`.devN` suffix. These snapshots are not tracked as
 separate changelog entries.
 
 ---
 
 ## [Unreleased]
+
+## [0.2.51] — 2026-12-11
 
 ### Added
 
@@ -763,7 +766,9 @@ behaviour across NumPy, PyTorch, and JAX.
 - Compiled bisection fallback yields a **16× throughput improvement** on large
   WRDS-scale datasets compared to the pure Python fallback.
 
-[Unreleased]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.51...HEAD
+[0.2.51]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.5...v0.2.51
+[0.2.5]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.1...v0.2.2

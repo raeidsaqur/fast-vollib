@@ -11,6 +11,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     name: Build Dev Distributions
     runs-on: ubuntu-latest
 
@@ -25,8 +26,17 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Build sdist and wheel
-        run: uv build
+      - name: Build release-targeted development distributions
+        run: |
+          target=$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' CITATION.cff)
+          [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Exclude the target tag so a rerun after tagging has the same version.
+          previous=$(git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*' --exclude "v${target}")
+          distance=$(git rev-list --first-parent --count "${previous}..HEAD")
+          version="${target}.dev${distance}"
+          SETUPTOOLS_SCM_PRETEND_VERSION="$version" uv build
+          test -f "dist/fast_vollib-${version}-py3-none-any.whl"
+          test -f "dist/fast_vollib-${version}.tar.gz"
 
       - name: Check distribution metadata
         run: uv tool run twine check dist/*

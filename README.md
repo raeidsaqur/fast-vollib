@@ -59,6 +59,19 @@ API modeled on `py_vollib_vectorized`.
 
 ## What's New?
 
+**v0.2.51 — Neural IV surfaces, rough volatility and American exercise.**
+
+- Condition HyperIV, graph and Fourier neural estimators on a snapshot using a
+  shared IV surface interface. Load trained checkpoints on PyTorch CPU or CUDA.
+- Simulate rough Bergomi and lognormal mixture scenarios, pool paths with
+  provenance, and price and calibrate rough-volatility surfaces with Monte Carlo.
+- Price American options, compute Greeks and implied volatility, and value
+  American legs in portfolio P&L with an explicit exercise method.
+- Recover Jäckel implied volatility closer to the upper price bound and improve
+  small-volatility precision on the Numba path. CI enforces clean type checks.
+
+See the [v0.2.51 changelog](https://raeidsaqur.github.io/fast-vollib/changelog/#0251-2026-12-11) for the changes since v0.2.5.
+
 **v0.2.5 — Implied-volatility validation.**
 
 - Halley uses an out-of-the-money objective and a sign-checked bracket.
@@ -277,7 +290,8 @@ pip install "fast-vollib[torch,jax]"   # both backends
 ### Development snapshots from TestPyPI
 
 Stable releases are published from Git tags to PyPI. After v0.2.0, development
-snapshots from `main` use TestPyPI versions such as `0.2.1.devN`.
+snapshots from `main` use the release target in `CITATION.cff` plus a Git commit
+distance, for example `0.2.51.dev7`.
 
 ```bash
 pip install --pre \
@@ -440,7 +454,7 @@ uv run mkdocs serve         # local docs server → http://localhost:8000
 - The package version is derived from Git tags with `hatch-vcs`, so version
   strings are no longer maintained manually in source files for each release.
 - A GitHub Release adds release notes and downloads to the same existing tag;
-  publishing that release page is separate from the PyPI workflow.
+  the tag workflow publishes that page after PyPI publication succeeds.
 
 See the [release procedure](CONTRIBUTING.md#release-procedure) for keeping the
 tag, package version, and GitHub Release aligned.

@@ -104,3 +104,30 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
+
+  announce:
+    name: Create GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Publish the tagged changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## [${GITHUB_REF_NAME#v}] " '
+            /^## / { if (found) exit; found = index($0, heading) == 1; next }
+            found { print }
+          ' docs/changelog.md > "$notes"
+          grep -q '[[:alnum:]]' "$notes"
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+              --title "fast-vollib $GITHUB_REF_NAME" --notes-file "$notes"
+          fi
