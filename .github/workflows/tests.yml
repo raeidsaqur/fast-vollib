@@ -176,6 +176,21 @@ jobs:
           uv run --no-sync python -m pytest tests/test_iv_adjudicated.py tests/test_iv_domain.py
           -o addopts= -q --tb=short
 
+  test-neural-macos:
+    name: Conditioned neural surfaces / macOS CPU
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked --extra torch
+      - name: Check host and tensor queries on CPU
+        run: uv run --no-sync pytest tests/test_surface/test_neural_estimators.py -q
+        env:
+          FV_REQUIRE_BACKENDS: torch
+
   test-slow:
     name: pytest / slow IV validation sweeps
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'

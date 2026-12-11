@@ -15,6 +15,11 @@ import fast_vollib.surface as surface
 def _package_modules() -> list[ModuleType]:
     modules: list[ModuleType] = [surface]
     for info in pkgutil.walk_packages(surface.__path__, prefix=f"{surface.__name__}."):
+        if (
+            info.name.startswith("fast_vollib.surface.neural.")
+            and importlib.util.find_spec("torch") is None
+        ):
+            continue
         modules.append(importlib.import_module(info.name))
     return modules
 

@@ -215,6 +215,70 @@ supplied when a forecaster needs it to age maturities — a one-day-ahead foreca
 of a 30-day option is a forecast of a 29-day option — and never guessed. `rng` is
 *required* on `sample`: an evaluation that cannot be replayed is not evidence.
 
+## Implementing a conditional surface estimator
+
+A pricing or evaluation client needs two operations. First it conditions a trained
+estimator on the quotes available for one snapshot. Then it queries the resulting
+surface at any supported points. The caller can reuse that surface on several
+grids or at individual contracts. For a neural model, start with the
+[PyTorch training example](https://github.com/raeidsaqur/fast-vollib/blob/main/examples/neural_iv_surfaces.py)
+and the [tensor query example below](#neural-iv-smoothing). The NumPy smile
+below illustrates the host interface for any third-party estimator.
+
+```python
+from dataclasses import dataclass
+
+import numpy as np
+from fast_vollib.surface import (
+    ConditionalSurfaceEstimator, SurfaceObservations, SurfacePoints,
+    SurfacePrediction, SurfaceValidationError,
+)
+
+
+@dataclass(frozen=True)
+class ConditionedSmile:
+    level: float
+    slope: float
+
+    def evaluate(self, points, *, market=None):
+        return SurfacePrediction(points=points, iv=self.level * np.exp(self.slope * points.k))
+
+
+@dataclass(frozen=True)
+class SmileEstimator:
+    slope: float
+
+    def condition(self, context, *, rng=None):
+        observed = context.iv[np.isfinite(context.iv) & (context.iv > 0)]
+        if len(np.unique(context.surface_id)) != 1 or observed.size == 0:
+            raise SurfaceValidationError("Expected one snapshot with a positive observed IV.")
+        return ConditionedSmile(float(np.median(observed)), self.slope)
+
+
+def query(estimator: ConditionalSurfaceEstimator, context, points):
+    surface = estimator.condition(context)
+    return surface.evaluate(points)
+
+
+quotes = SurfaceObservations(k=[-0.1, 0.1], T=[0.5, 0.5], iv=[0.19, 0.21])
+points = SurfacePoints(k=[0.05, -0.1], T=[0.5, 0.5], point_id=["wing", "left"])
+answer = query(SmileEstimator(slope=-0.3), quotes, points)
+assert answer.points is points
+assert np.allclose(answer.iv, 0.2 * np.exp(-0.3 * points.k))
+```
+
+| Layer | What the caller can rely on |
+| --- | --- |
+| Surface contract | `SurfaceObservations` supplies context. `SurfacePoints` specifies forward log-moneyness and maturity in years. `SurfacePrediction` carries annualized decimal IV and validity for each original row. |
+| Model | The estimator determines the mapping from quotes to the conditioned surface. It owns the learned weights, feature transforms, supported domain and treatment of missing observations. |
+| Execution | The implementation chooses its array operations and supported devices and precision. Built-ins describe their capabilities with `SurfaceAlgorithmSpec` and `BackendSupport`. A public prediction contains host arrays. Training code that needs gradients uses native tensor operations before constructing that prediction. |
+
+A definite surface can be materialized on a `SurfaceGridSpec` and scored by the
+same evaluation code regardless of its model or execution backend. To provide a
+probabilistic model, implement the separate distribution interface and return
+whole-surface draws. Third-party estimators can be passed directly to clients.
+The built-in catalog additionally supports discovery and construction by stable ID.
+
 ## Materialization, and the interpolation policy
 
 Arbitrage conditions are *discrete* statements about neighbouring nodes: a
@@ -295,6 +359,9 @@ ok factor-pca     calibrator   -> definite
 ok state-space    forecaster   -> definite
 ok gaussian-field generative   -> distribution
 ok persistence    forecaster   -> definite
+-- hyperiv        conditional  -> definite
+-- opds-gno       conditional  -> definite
+-- iv-fno         conditional  -> definite
 ```
 
 Two distinctions carry weight. **A family is not an output kind**: `family` is
@@ -628,20 +695,79 @@ discrete check on a finite mesh, where the wings can trip a second divided
 difference dominated by inversion noise. The report says which of the two it
 measured, and the model's guarantee is never promoted into a claim about the grid.
 
-## What is not here yet
+## Neural IV smoothing
 
-Production learned surface models — amortized conditional estimators, neural
-operators, diffusion models over surfaces — are future work. The
-`ConditionalSurfaceEstimator` protocol and the `conditional` family exist for
-them, and no algorithm currently declares either: the registry lists what is
-implemented, and listing an unwritten model would be advertising.
-`GaussianFieldSurfaceDistribution` is the only distribution that ships, and it is
-deliberately not a *good* model — no dynamics, no conditioning, no state.
+A trained smoother conditions on one observed snapshot. HyperIV generates a
+small decoder for repeated queries. OpDS builds a graph over irregular quotes.
+The Fourier variant estimates a regular lattice and interpolates total variance
+at the requested coordinates. Each implements the same two operations in the
+[conditional estimator guide](#implementing-a-conditional-surface-estimator).
 
-Also absent: a common training contract; a term structure of Heston parameters,
-which is a different model and is not silently accepted; an exact Heston sampler;
-and gradients through any calibration — `support.gradients` is `False` for every
-calibrator here.
+| Estimator | Network and domain |
+| --- | --- |
+| `HyperIVEstimator` | `HyperIVNetwork` maps a set of observed `(k,T,iv)` rows to decoder weights. Use the supplied observations directly, or explicitly select paper-style anchors with `select_hyperiv_anchors` from the hyperiv module. [Paper](https://proceedings.mlr.press/v267/yang25d.html) · [Author implementation](https://github.com/qmfin/hyperiv) |
+| `OpDSGNOEstimator` | `OpDSGNONetwork` uses the trained rectangle in `(sqrt(T), k/sqrt(T))` and a neighborhood on the first axis. Queries without a supporting quote are declined. Preserve author ordering when importing author weights. [Paper](https://arxiv.org/abs/2406.11520) · [Author implementation](https://github.com/rwicl/operator-deep-smoothing-for-implied-volatility) |
+| `IVFNOEstimator` | `IVFNONetwork` bins irregular inputs onto a declared uniform lattice. Mask and count channels distinguish empty cells from observed cells. The conditioned surface caches the lattice for host and tensor queries. Both interpolate total variance and decline extrapolation. This is a grid-based IV application of the spectral operator. [FNO paper](https://arxiv.org/abs/2010.08895) |
+
+Install the `torch` extra. Supply your trained checkpoint and select `"cpu"`
+or `"cuda"` explicitly. The package ships the architectures and loaders.
+The catalog lists them as requiring weights. A client using a trained estimator
+can use exactly the same evaluation code for all three.
+
+```python
+from fast_vollib.surface import SurfaceObservations
+from fast_vollib.surface.neural import HyperIVEstimator
+
+def condition_snapshot(checkpoint, device="cpu"):
+    estimator = HyperIVEstimator.from_checkpoint(checkpoint, device=device)
+    quotes = SurfaceObservations(k=[-0.05, 0, 0.05], T=[0.25] * 3, iv=[0.22, 0.20, 0.19])
+    return estimator.condition(quotes)
+```
+
+`evaluate(points)` returns a host `SurfacePrediction` with IDs, a validity mask
+and NumPy arrays. All three conditioned neural surfaces also implement the
+optional `TensorIVSurface` protocol. Use `evaluate_tensor(query)` for repeated
+queries or a differentiable loss on the estimator's CPU or CUDA device.
+
+```python
+import torch
+
+device = "cpu"  # use "cuda" for a CUDA checkpoint session
+smile = condition_snapshot(checkpoint, device)
+query = torch.tensor([[-0.03, 0.25], [0.02, 0.25]], device=device, requires_grad=True)
+iv = smile.evaluate_tensor(query)
+```
+
+Pass a float32 or float64 tensor of shape `(N, 2)` containing forward log-moneyness
+and maturity in years. The result is a float32 tensor of shape `(N,)` on the same
+device, in query order, with NaN for declined rows. Coordinate gradients are
+available at differentiable points. Conditioning freezes the weights and snapshot.
+FNO builds its host grid once during conditioning and reuses the device lattice
+for tensor queries.
+
+The common context adapter counts each quote once. `missing_or_zero` counts IVs
+that are nonfinite or nonpositive in model FP32, including overflow to infinity
+and underflow to zero. Of the remaining quotes, `outside_domain` counts those
+outside the declared FP64 coordinate bounds or the model's native support.
+Native coordinates must be finite with positive maturity. GNO also checks its
+transformed rectangle on the selected device. `retained` counts the quotes
+actually used for conditioning.
+Bid, ask, price and observation weights are available to separate scoring or
+training routines. Each query retains its original point identity and validity.
+Training uses native FP32 tensors and their gradient tape. The estimator takes
+a frozen copy of the network at construction. Conditioning caches the
+representation for each snapshot. Public predictions own host arrays.
+`SurfacePrediction.iv` stores float64 values converted from the model precision.
+
+For offline training, instantiate the matching network and train it with a
+Torch optimizer. Pass the trained module to its estimator with a declared
+`domain=(k_min, k_max, T_min, T_max)`. Call `save_checkpoint(path)` on the
+estimator to save the architecture, coordinate and precision conventions,
+support rectangle and weights together. A digest checks the serialized weights
+on reload. Use a trusted checkpoint from the same model family.
+The [synthetic training example](https://github.com/raeidsaqur/fast-vollib/blob/main/examples/neural_iv_surfaces.py)
+demonstrates the workflow. Sampled arbitrage checks apply to the declared
+evaluation grid.
 
 ## Rough Bergomi
 

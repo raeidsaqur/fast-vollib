@@ -15,6 +15,12 @@ separate changelog entries.
 
 ### Added
 
+- HyperIV, OpDS graph and Fourier neural IV smoothers implement the conditional
+  surface protocol with explicit checkpoints and optional PyTorch CPU/CUDA
+  execution. Conditioned surfaces expose on-device tensor queries with coordinate
+  gradients. Native networks support offline training. The surface guide shows
+  how to contribute an independently implemented estimator.
+
 - Rough Bergomi spot and variance scenarios, Monte Carlo IV evaluation and calibration,
   lognormal mixture dynamics, and seeded pooling with path provenance. Float64
   PyTorch supports native CPU/CUDA simulation, terminal pricing and bounded calibration.
