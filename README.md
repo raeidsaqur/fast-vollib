@@ -59,6 +59,19 @@ API modeled on `py_vollib_vectorized`.
 
 ## What's New?
 
+**v0.2.51 — Neural IV surfaces, rough volatility and American exercise.**
+
+- Condition HyperIV, graph and Fourier neural estimators on a snapshot using a
+  shared IV surface interface. Load trained checkpoints on PyTorch CPU or CUDA.
+- Simulate rough Bergomi and lognormal mixture scenarios, pool paths with
+  provenance, and price and calibrate rough-volatility surfaces with Monte Carlo.
+- Price American options, compute Greeks and implied volatility, and value
+  American legs in portfolio P&L with an explicit exercise method.
+- Recover Jäckel implied volatility closer to the upper price bound and improve
+  small-volatility precision on the Numba path. CI enforces clean type checks.
+
+See the [v0.2.51 changelog](https://raeidsaqur.github.io/fast-vollib/changelog/#0251-2026-12-10) for the changes since v0.2.5.
+
 **v0.2.5 — Implied-volatility validation.**
 
 - Halley uses an out-of-the-money objective and a sign-checked bracket.

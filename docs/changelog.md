@@ -13,6 +13,8 @@ separate changelog entries.
 
 ## [Unreleased]
 
+## [0.2.51] — 2026-12-10
+
 ### Added
 
 - HyperIV, OpDS graph and Fourier neural IV smoothers implement the conditional
@@ -763,7 +765,9 @@ behaviour across NumPy, PyTorch, and JAX.
 - Compiled bisection fallback yields a **16× throughput improvement** on large
   WRDS-scale datasets compared to the pure Python fallback.
 
-[Unreleased]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.51...HEAD
+[0.2.51]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.5...v0.2.51
+[0.2.5]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/raeidsaqur/fast-vollib/compare/v0.2.1...v0.2.2
